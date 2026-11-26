@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { SubmittedEnquiryPayload } from './components/EnquiryModals';
 import { AboutSection, BlogSection } from './components/SecondaryViews';
@@ -6,15 +6,10 @@ import {
   DEMO_INITIAL_BOOKINGS,
   DEMO_INITIAL_ENQUIRIES,
   DEMO_INITIAL_ORDERS,
-  DEMO_USER_ACCOUNT,
-  DEMO_USER_PRODUCTS,
-  DEMO_USER_SERVICES,
   PHASE3_INITIAL_NOTIFICATIONS,
 } from './data/dashboardSeed';
 import {
   INITIAL_NOTIFICATIONS,
-  INITIAL_PRODUCTS,
-  INITIAL_SERVICES,
 } from './data/marketplaceData';
 import { DashboardLayout } from './layouts/DashboardLayout';
 import { MainLayout } from './layouts/MainLayout';
@@ -29,8 +24,24 @@ import { ProductDetailPage } from './pages/ProductDetailPage';
 import { ServiceProfilePage } from './pages/ServiceProfilePage';
 import { ServicesPage } from './pages/ServicesPage';
 import { SignupPage } from './pages/SignupPage';
-import { apiFetchCurrentUser, apiLoginDemoUser, apiLogoutUser } from './services/authApi';
+import {
+  apiFetchCurrentUser,
+  apiLogoutUser,
+  apiUpdateUserCapabilities,
+} from './services/authApi';
 import { fetchConversations } from './services/chatApi';
+import {
+  apiCreateProduct,
+  apiCreateService,
+  apiDeleteProduct,
+  apiDeleteService,
+  apiFetchProviderServices,
+  apiFetchPublicProducts,
+  apiFetchPublicServices,
+  apiFetchSellerProducts,
+  apiUpdateProduct,
+  apiUpdateService,
+} from './services/marketplaceApi';
 import { AccountProfilePage } from './pages/dashboard/AccountProfilePage';
 import { BookingsManagementPage } from './pages/dashboard/BookingsManagementPage';
 import { CustomerDashboardPage } from './pages/dashboard/CustomerDashboardPage';
@@ -137,14 +148,14 @@ function AppRoutes() {
     }
   });
 
-  const [products, setProducts] = useState<Product[]>(() => [
-    ...DEMO_USER_PRODUCTS,
-    ...INITIAL_PRODUCTS,
-  ]);
-  const [services, setServices] = useState<ServiceItem[]>(() => [
-    ...DEMO_USER_SERVICES,
-    ...INITIAL_SERVICES,
-  ]);
+  const [dbPublicProducts, setDbPublicProducts] = useState<Product[]>([]);
+  const [dbSellerProducts, setDbSellerProducts] = useState<Product[]>([]);
+  const [dbPublicServices, setDbPublicServices] = useState<ServiceItem[]>([]);
+  const [dbProviderServices, setDbProviderServices] = useState<ServiceItem[]>([]);
+  const [loadingPublicListings, setLoadingPublicListings] = useState(true);
+  const [loadingSellerListings, setLoadingSellerListings] = useState(false);
+  const [loadingProviderListings, setLoadingProviderListings] = useState(false);
+
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() =>
     loadStoredIds(FAV_PRODUCTS_KEY)
   );
@@ -174,6 +185,51 @@ function AppRoutes() {
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  const refreshPublicMarketplace = useCallback(async () => {
+    try {
+      const [prodRes, srvRes] = await Promise.allSettled([
+        apiFetchPublicProducts(),
+        apiFetchPublicServices(),
+      ]);
+      if (prodRes.status === 'fulfilled') {
+        setDbPublicProducts(prodRes.value);
+      }
+      if (srvRes.status === 'fulfilled') {
+        setDbPublicServices(srvRes.value);
+      }
+    } finally {
+      setLoadingPublicListings(false);
+    }
+  }, []);
+
+  const refreshSellerProducts = useCallback(async () => {
+    setLoadingSellerListings(true);
+    try {
+      const rows = await apiFetchSellerProducts();
+      setDbSellerProducts(rows);
+    } catch {
+      // Keep existing state if unauthenticated or transiently offline
+    } finally {
+      setLoadingSellerListings(false);
+    }
+  }, []);
+
+  const refreshProviderServices = useCallback(async () => {
+    setLoadingProviderListings(true);
+    try {
+      const rows = await apiFetchProviderServices();
+      setDbProviderServices(rows);
+    } catch {
+      // Keep existing state if unauthenticated or transiently offline
+    } finally {
+      setLoadingProviderListings(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshPublicMarketplace();
+  }, [refreshPublicMarketplace]);
+
   useEffect(() => {
     let active = true;
     void apiFetchCurrentUser().then((serverUser) => {
@@ -194,9 +250,16 @@ function AppRoutes() {
   useEffect(() => {
     if (!user) {
       setUnreadMessagesCount(0);
+      setDbSellerProducts([]);
+      setDbProviderServices([]);
+      void refreshPublicMarketplace();
       return;
     }
     let active = true;
+    void refreshPublicMarketplace();
+    void refreshSellerProducts();
+    void refreshProviderServices();
+
     const refreshUnread = () => {
       void fetchConversations()
         .then((res) => {
@@ -210,7 +273,7 @@ function AppRoutes() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [user]);
+  }, [user?.id, refreshPublicMarketplace, refreshSellerProducts, refreshProviderServices]);
 
   useEffect(() => {
     try {
@@ -257,8 +320,12 @@ function AppRoutes() {
   };
 
   const handleLogout = () => {
-    void apiLogoutUser();
+    void apiLogoutUser().finally(() => {
+      void refreshPublicMarketplace();
+    });
     setUser(null);
+    setDbSellerProducts([]);
+    setDbProviderServices([]);
     setUnreadMessagesCount(0);
     saveSessionProfile(null, false);
     showToast('Signed out of LocalMarket');
@@ -283,6 +350,12 @@ function AppRoutes() {
     };
     setUser(updated);
     saveSessionProfile(updated, rememberSession);
+    void apiUpdateUserCapabilities({ [cap]: nextEnabled })
+      .then((serverUser) => {
+        setUser(serverUser);
+        saveSessionProfile(serverUser, rememberSession);
+      })
+      .catch(() => undefined);
     const labelMap: Record<keyof UserCapabilities, string> = {
       buy: 'Buy Products',
       sell: 'Sell Products',
@@ -433,41 +506,110 @@ function AppRoutes() {
     showToast('Reply sent (demo)');
   };
 
-  const handleCreateProduct = (newProduct: Product, redirectToPublic = true) => {
-    const owned: Product = {
-      ...newProduct,
-      ownerId: newProduct.ownerId || user?.id,
+  const handleCreateProduct = async (newProduct: Product, redirectToPublic = true) => {
+    if (!user) {
+      throw new Error('Please sign in to publish a product listing.');
+    }
+
+    const images =
+      newProduct.galleryImages && newProduct.galleryImages.length > 0
+        ? newProduct.galleryImages
+        : newProduct.image
+          ? [newProduct.image]
+          : [];
+
+    const saved = await apiCreateProduct({
+      title: newProduct.title,
+      description: newProduct.description,
+      category: newProduct.category,
+      condition: newProduct.condition,
+      price: newProduct.price,
+      stock: newProduct.stock,
       status: newProduct.status || 'Active',
-    };
-    setProducts((prev) => [owned, ...prev]);
+      province: newProduct.province,
+      city: newProduct.city,
+      area: newProduct.area,
+      latitude: newProduct.latitude ?? null,
+      longitude: newProduct.longitude ?? null,
+      mapAddress: newProduct.mapAddress ?? null,
+      specs: newProduct.specs,
+      deliveryEstimate: newProduct.deliveryEstimate,
+      sellerPhone: newProduct.sellerPhone || user.phone,
+      images,
+    });
+
+    await Promise.all([refreshPublicMarketplace(), refreshSellerProducts()]);
+
+    if (!user.capabilities.sell) {
+      const updatedUser: UserAccount = {
+        ...user,
+        capabilities: { ...user.capabilities, sell: true },
+      };
+      setUser(updatedUser);
+      saveSessionProfile(updatedUser, rememberSession);
+    }
+
     pushNotification({
       title: 'Listing Published',
-      message: `"${owned.title}" is now ${owned.status} in ${owned.city}.`,
+      message: `"${saved.title}" is now published (${saved.status ?? 'Active'} in ${saved.city}).`,
       type: 'listing_update',
       linkTo: '/dashboard/seller',
     });
     if (redirectToPublic) {
-      setSelectedCity(owned.city);
+      setSelectedCity(saved.city);
       setSelectedArea('All Areas');
       navigate('/buy-sell');
     }
-    showToast(`Published "${owned.title}" in ${owned.city}`);
+    showToast(`Published "${saved.title}" in ${saved.city}`);
   };
 
-  const handleUpdateProduct = (updated: Product) => {
-    setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+  const handleUpdateProduct = async (updated: Product) => {
+    if (!user) {
+      throw new Error('Please sign in to update this product listing.');
+    }
+
+    const images =
+      updated.galleryImages && updated.galleryImages.length > 0
+        ? updated.galleryImages
+        : updated.image
+          ? [updated.image]
+          : undefined;
+
+    const saved = await apiUpdateProduct(updated.id, {
+      title: updated.title,
+      description: updated.description,
+      category: updated.category,
+      condition: updated.condition,
+      price: updated.price,
+      stock: updated.stock,
+      status: updated.status ?? 'Active',
+      province: updated.province,
+      city: updated.city,
+      area: updated.area,
+      latitude: updated.latitude ?? null,
+      longitude: updated.longitude ?? null,
+      mapAddress: updated.mapAddress ?? null,
+      ...(images && images.length > 0 ? { images } : {}),
+    });
+
+    await Promise.all([refreshPublicMarketplace(), refreshSellerProducts()]);
+
     pushNotification({
       title: 'Listing Updated',
-      message: `"${updated.title}" updated (${updated.status ?? 'Active'}).`,
+      message: `"${saved.title}" updated (${saved.status ?? 'Active'}).`,
       type: 'listing_update',
       linkTo: '/dashboard/seller',
     });
-    showToast(`Updated "${updated.title}"`);
+    showToast(`Updated "${saved.title}"`);
   };
 
-  const handleDeleteProduct = (productId: string) => {
-    const removed = products.find((p) => p.id === productId);
-    setProducts((prev) => prev.filter((p) => p.id !== productId));
+  const handleDeleteProduct = async (productId: string) => {
+    if (!user) {
+      throw new Error('Please sign in to delete this product listing.');
+    }
+    const removed = dbSellerProducts.find((p) => p.id === productId);
+    await apiDeleteProduct(productId);
+    await Promise.all([refreshPublicMarketplace(), refreshSellerProducts()]);
     if (removed) {
       pushNotification({
         title: 'Listing Deleted',
@@ -479,41 +621,115 @@ function AppRoutes() {
     showToast('Product listing deleted');
   };
 
-  const handleCreateService = (newService: ServiceItem, redirectToPublic = true) => {
-    const owned: ServiceItem = {
-      ...newService,
-      ownerId: newService.ownerId || user?.id,
+  const handleCreateService = async (newService: ServiceItem, redirectToPublic = true) => {
+    if (!user) {
+      throw new Error('Please sign in to publish a service listing.');
+    }
+
+    const images =
+      newService.galleryImages && newService.galleryImages.length > 0
+        ? newService.galleryImages
+        : newService.image
+          ? [newService.image]
+          : [];
+
+    const saved = await apiCreateService({
+      title: newService.title,
+      description: newService.description,
+      categoryName: newService.categoryName,
+      serviceGroup: newService.serviceGroup,
+      startingPrice: newService.startingPrice,
+      workingHours: newService.workingHours,
+      availability: newService.availability,
+      experienceYears: newService.experienceYears,
+      phone: newService.phone || user.phone,
+      responseTime: newService.responseTime,
+      includedTasks: newService.includedTasks,
+      province: newService.province,
+      city: newService.city,
+      area: newService.area,
+      serviceAreas: newService.serviceAreas,
+      latitude: newService.latitude ?? null,
+      longitude: newService.longitude ?? null,
+      mapAddress: newService.mapAddress ?? null,
       status: newService.status || 'Active',
-    };
-    setServices((prev) => [owned, ...prev]);
+      images,
+    });
+
+    await Promise.all([refreshPublicMarketplace(), refreshProviderServices()]);
+
+    if (!user.capabilities.offerServices) {
+      const updatedUser: UserAccount = {
+        ...user,
+        capabilities: { ...user.capabilities, offerServices: true },
+      };
+      setUser(updatedUser);
+      saveSessionProfile(updatedUser, rememberSession);
+    }
+
     pushNotification({
       title: 'Service Listing Added',
-      message: `"${owned.title}" is active in ${owned.city}.`,
+      message: `"${saved.title}" is saved and active in ${saved.city}.`,
       type: 'listing_update',
       linkTo: '/dashboard/provider',
     });
     if (redirectToPublic) {
-      setSelectedCity(owned.city);
+      setSelectedCity(saved.city);
       setSelectedArea('All Areas');
       navigate('/services');
     }
-    showToast(`Registered "${owned.title}" in ${owned.city}`);
+    showToast(`Registered "${saved.title}" in ${saved.city}`);
   };
 
-  const handleUpdateService = (updated: ServiceItem) => {
-    setServices((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+  const handleUpdateService = async (updated: ServiceItem) => {
+    if (!user) {
+      throw new Error('Please sign in to update this service listing.');
+    }
+
+    const images =
+      updated.galleryImages && updated.galleryImages.length > 0
+        ? updated.galleryImages
+        : updated.image
+          ? [updated.image]
+          : undefined;
+
+    const saved = await apiUpdateService(updated.id, {
+      title: updated.title,
+      description: updated.description,
+      categoryName: updated.categoryName,
+      serviceGroup: updated.serviceGroup,
+      startingPrice: updated.startingPrice,
+      workingHours: updated.workingHours,
+      availability: updated.availability,
+      province: updated.province,
+      city: updated.city,
+      area: updated.area,
+      serviceAreas: updated.serviceAreas,
+      latitude: updated.latitude ?? null,
+      longitude: updated.longitude ?? null,
+      mapAddress: updated.mapAddress ?? null,
+      status: updated.status ?? 'Active',
+      ...(images && images.length > 0 ? { images } : {}),
+    });
+
+    await Promise.all([refreshPublicMarketplace(), refreshProviderServices()]);
+
     pushNotification({
       title: 'Service Profile Updated',
-      message: `"${updated.title}" details updated.`,
+      message: `"${saved.title}" details updated.`,
       type: 'listing_update',
       linkTo: '/dashboard/provider',
     });
-    showToast(`Updated "${updated.title}"`);
+    showToast(`Updated "${saved.title}"`);
   };
 
-  const handleDeleteService = (serviceId: string) => {
-    const removed = services.find((s) => s.id === serviceId);
-    setServices((prev) => prev.filter((s) => s.id !== serviceId));
+  const handleDeleteService = async (serviceId: string) => {
+    if (!user) {
+      throw new Error('Please sign in to delete this service listing.');
+    }
+    const removed = dbProviderServices.find((s) => s.id === serviceId);
+    await apiDeleteService(serviceId);
+    await Promise.all([refreshPublicMarketplace(), refreshProviderServices()]);
     if (removed) {
       pushNotification({
         title: 'Service Removed',
@@ -530,15 +746,41 @@ function AppRoutes() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const publicProducts = useMemo(
-    () => products.filter((p) => (p.status ?? 'Active') === 'Active'),
-    [products]
-  );
+  const products = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of [...dbSellerProducts, ...dbPublicProducts]) {
+      if (!map.has(p.id)) map.set(p.id, p);
+    }
+    return Array.from(map.values());
+  }, [dbSellerProducts, dbPublicProducts]);
 
-  const publicServices = useMemo(
-    () => services.filter((s) => (s.status ?? 'Active') === 'Active'),
-    [services]
-  );
+  const services = useMemo(() => {
+    const map = new Map<string, ServiceItem>();
+    for (const s of [...dbProviderServices, ...dbPublicServices]) {
+      if (!map.has(s.id)) map.set(s.id, s);
+    }
+    return Array.from(map.values());
+  }, [dbProviderServices, dbPublicServices]);
+
+  const publicProducts = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of dbPublicProducts) {
+      if ((p.status ?? 'Active') === 'Active' && !map.has(p.id)) {
+        map.set(p.id, p);
+      }
+    }
+    return Array.from(map.values());
+  }, [dbPublicProducts]);
+
+  const publicServices = useMemo(() => {
+    const map = new Map<string, ServiceItem>();
+    for (const s of dbPublicServices) {
+      if ((s.status ?? 'Active') === 'Active' && !map.has(s.id)) {
+        map.set(s.id, s);
+      }
+    }
+    return Array.from(map.values());
+  }, [dbPublicServices]);
 
   const totalFavoritesCount = favoriteIds.length + favoriteServiceIds.length;
   const unreadNotifsCount = notifications.filter((n) => !n.read).length;
@@ -606,7 +848,10 @@ function AppRoutes() {
           element={
             <HomePage
               products={publicProducts}
+              loadingProducts={loadingPublicListings}
+              onRefreshProducts={refreshPublicMarketplace}
               services={publicServices}
+              loadingServices={loadingPublicListings}
               selectedCity={selectedCity}
               onSelectCity={(city) => {
                 setSelectedCity(city);
@@ -658,11 +903,6 @@ function AppRoutes() {
               user={user}
               unreadNotificationsCount={unreadNotifsCount}
               pendingBookingsCount={pendingBookingsCount}
-              onDemoSignIn={() => {
-                void apiLoginDemoUser()
-                  .then((account) => handleAuthenticate(account, true))
-                  .catch(() => handleAuthenticate(DEMO_USER_ACCOUNT, true));
-              }}
               onLogout={handleLogout}
             />
           }
@@ -678,16 +918,8 @@ function AppRoutes() {
                   orders={orders}
                   bookings={bookings}
                   enquiries={enquiries}
-                  myProducts={products.filter(
-                    (p) =>
-                      p.ownerId === user.id ||
-                      p.sellerName.toLowerCase() === user.name.toLowerCase()
-                  )}
-                  myServices={services.filter(
-                    (s) =>
-                      s.ownerId === user.id ||
-                      s.providerName.toLowerCase().includes(user.name.toLowerCase())
-                  )}
+                  myProducts={dbSellerProducts}
+                  myServices={dbProviderServices}
                   notifications={notifications}
                 />
               ) : null
@@ -727,7 +959,9 @@ function AppRoutes() {
                 <SellerDashboardPage
                   user={user}
                   onActivateSellerCapability={() => handleToggleCapability('sell')}
-                  products={products}
+                  products={dbSellerProducts}
+                  loadingProducts={loadingSellerListings}
+                  onRefreshProducts={refreshSellerProducts}
                   onCreateProduct={(p) => handleCreateProduct(p, false)}
                   onUpdateProduct={handleUpdateProduct}
                   onDeleteProduct={handleDeleteProduct}
@@ -744,7 +978,9 @@ function AppRoutes() {
                 <ProviderDashboardPage
                   user={user}
                   onActivateProviderCapability={() => handleToggleCapability('offerServices')}
-                  services={services}
+                  services={dbProviderServices}
+                  loadingServices={loadingProviderListings}
+                  onRefreshServices={refreshProviderServices}
                   onCreateService={(s) => handleCreateService(s, false)}
                   onUpdateService={handleUpdateService}
                   onDeleteService={handleDeleteService}
@@ -806,6 +1042,8 @@ function AppRoutes() {
           element={
             <BuySellPage
               products={publicProducts}
+              loadingProducts={loadingPublicListings}
+              onRefreshProducts={refreshPublicMarketplace}
               selectedCity={selectedCity}
               onSelectCity={setSelectedCity}
               favoriteIds={favoriteIds}
@@ -821,6 +1059,8 @@ function AppRoutes() {
           element={
             <ServicesPage
               services={publicServices}
+              loadingServices={loadingPublicListings}
+              onRefreshServices={refreshPublicMarketplace}
               selectedCity={selectedCity}
               onSelectCity={setSelectedCity}
               favoriteServiceIds={favoriteServiceIds}
@@ -896,6 +1136,7 @@ function AppRoutes() {
           element={
             <ProductDetailPage
               products={products}
+              onRefreshProducts={refreshPublicMarketplace}
               favoriteIds={favoriteIds}
               onToggleFavorite={handleToggleFavorite}
               onAddToCart={handleAddToCart}
@@ -910,6 +1151,7 @@ function AppRoutes() {
           element={
             <ProductDetailPage
               products={products}
+              onRefreshProducts={refreshPublicMarketplace}
               favoriteIds={favoriteIds}
               onToggleFavorite={handleToggleFavorite}
               onAddToCart={handleAddToCart}
@@ -925,6 +1167,7 @@ function AppRoutes() {
           element={
             <ServiceProfilePage
               services={services}
+              onRefreshServices={refreshPublicMarketplace}
               favoriteServiceIds={favoriteServiceIds}
               onToggleFavoriteService={handleToggleFavoriteService}
               onContactService={(s) => setContactService(s)}
@@ -938,6 +1181,7 @@ function AppRoutes() {
           element={
             <ServiceProfilePage
               services={services}
+              onRefreshServices={refreshPublicMarketplace}
               favoriteServiceIds={favoriteServiceIds}
               onToggleFavoriteService={handleToggleFavoriteService}
               onContactService={(s) => setContactService(s)}
@@ -967,7 +1211,9 @@ function AppRoutes() {
           }
         />
 
+        <Route path="/admin/login" element={<AdminPortalPage />} />
         <Route path="/admin" element={<AdminPortalPage />} />
+        <Route path="/admin/*" element={<AdminPortalPage />} />
 
         <Route path="/blog" element={<BlogSection />} />
         <Route path="/privacy" element={<PolicyPage kind="privacy" />} />

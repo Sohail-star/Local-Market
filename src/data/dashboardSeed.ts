@@ -2,9 +2,7 @@ import {
   MarketplaceEnquiry,
   NotificationItem,
   OrderRecord,
-  Product,
   ServiceBooking,
-  ServiceItem,
   UserAccount,
 } from '../types/marketplace';
 
@@ -160,76 +158,6 @@ export const DEMO_INITIAL_ENQUIRIES: MarketplaceEnquiry[] = [
     status: 'Open',
     createdAt: '1 hour ago',
     ownerId: 'usr-demo-hamza',
-  },
-];
-
-export const DEMO_USER_PRODUCTS: Product[] = [
-  {
-    id: 'prod-user-smartwatch',
-    title: 'Samsung Galaxy Watch 6 Classic (47mm)',
-    category: 'Electronics',
-    condition: 'Used',
-    price: 46500,
-    originalPrice: 54000,
-    badge: 'Best Deal',
-    rating: 4.9,
-    reviewCount: 12,
-    province: 'Khyber Pakhtunkhwa',
-    city: 'Peshawar',
-    area: 'University Road',
-    sellerName: 'Hamza Afridi',
-    sellerMemberSince: '2026',
-    sellerVerified: true,
-    sellerPhone: '0300-9123456',
-    description:
-      'Rotating bezel 47mm stainless steel edition in clean 10/10 condition with original magnetic fast charger and extra sports band.',
-    specs: ['47mm Stainless Steel', 'Rotating Bezel', 'Original Charger', '10/10 Condition'],
-    image: '/src/assets/images/product_wireless_headphones_1794892674408.jpg',
-    galleryImages: ['/src/assets/images/product_wireless_headphones_1794892674408.jpg'],
-    stock: 1,
-    deliveryEstimate: 'Pickup at University Road or local courier',
-    ownerId: 'usr-demo-hamza',
-    status: 'Active',
-  },
-];
-
-export const DEMO_USER_SERVICES: ServiceItem[] = [
-  {
-    id: 'srv-user-solar-check',
-    title: 'Home Solar & Inverter Inspection',
-    categoryName: 'Solar Technician',
-    serviceGroup: 'Technical Services',
-    categoryKey: 'tech-services',
-    startingPrice: 800,
-    rating: 4.9,
-    reviewCount: 16,
-    province: 'Khyber Pakhtunkhwa',
-    city: 'Peshawar',
-    area: 'University Road',
-    serviceAreas: ['University Road', 'Hayatabad Phase 3', 'Tehkal'],
-    workingHours: 'Mon–Sat · 9:00 AM – 7:00 PM',
-    availability: 'Available Today',
-    providerName: 'Hamza Afridi Technical',
-    providerVerified: true,
-    experienceYears: 6,
-    phone: '0300-9123456',
-    responseTime: 'Arrives in 40 mins',
-    description:
-      'Hybrid solar inverter setup check, battery health testing, breaker earthing audit, and MPPT optimization across Peshawar.',
-    includedTasks: ['Inverter Diagnostics', 'Battery Voltage Test', 'Changeover Audit'],
-    sampleReviews: [
-      {
-        id: 'rev-u1',
-        author: 'Sanaullah Khan',
-        area: 'Tehkal',
-        rating: 5,
-        date: 'Nov 2026 (Sample)',
-        comment: 'Solved our inverter tripping issue cleanly and explained load limits clearly.',
-      },
-    ],
-    image: '/src/assets/images/service_electrician_1794892674934.jpg',
-    ownerId: 'usr-demo-hamza',
-    status: 'Active',
   },
 ];
 

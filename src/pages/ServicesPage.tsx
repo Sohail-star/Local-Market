@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { LocationSelector } from '../components/LocationSelector';
 import { ServiceCard } from '../components/ServiceCard';
+import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { ProvinceName, getProvinceForCity } from '../data/locations';
 import { ALL_SERVICE_CATEGORIES } from '../data/marketplaceData';
 import {
@@ -21,6 +22,8 @@ import {
 
 interface ServicesPageProps {
   services: ServiceItem[];
+  loadingServices?: boolean;
+  onRefreshServices?: () => Promise<void> | void;
   selectedCity: CityName;
   onSelectCity: (city: CityName) => void;
   favoriteServiceIds: string[];
@@ -33,6 +36,8 @@ const PAGE_SIZE = 8;
 
 export const ServicesPage: React.FC<ServicesPageProps> = ({
   services,
+  loadingServices = false,
+  onRefreshServices,
   selectedCity,
   onSelectCity,
   favoriteServiceIds,
@@ -54,6 +59,10 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
   const [availability, setAvailability] = useState<ServiceAvailability | 'All'>('All');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  useEffect(() => {
+    void onRefreshServices?.();
+  }, [onRefreshServices]);
 
   const filteredServices = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -162,7 +171,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
 
       <div>
         <label className="block text-[11px] font-bold uppercase tracking-wide text-[#593B2A] mb-1">
-          Minimum Rating (Sample)
+          Minimum Rating
         </label>
         <select
           value={minRating}
@@ -221,6 +230,12 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
 
   return (
     <div className="space-y-5">
+      <SponsoredAdSlot
+        placement="SERVICES_SECTION"
+        targetCategory={selectedCategory === 'All' ? undefined : selectedCategory}
+        maxAds={1}
+      />
+
       {/* Header + Search + Category Strip */}
       <section className="bg-white rounded-2xl border border-[#EADBC2] p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -332,23 +347,57 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
             )}
           </div>
 
-          {displayedServices.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-dashed border-[#D8C5A5] p-10 text-center">
-              <Wrench className="w-10 h-10 text-[#B89B78] mx-auto mb-2.5" />
-              <h2 className="font-display text-lg font-bold text-[#382619]">
-                No service providers match your filters
-              </h2>
-              <p className="text-xs text-[#6F5643] mt-1">
-                Try selecting All Cities or broadening your rating, experience, or price filter.
-              </p>
-              <button
-                type="button"
-                onClick={handleReset}
-                className="mt-4 px-5 py-2.5 rounded-xl bg-[#F5B82E] hover:bg-[#E5A71D] text-[#382619] text-xs font-bold cursor-pointer"
-              >
-                Show All Providers
-              </button>
+          {loadingServices && services.length === 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {[0, 1, 2, 3].map((slot) => (
+                <div
+                  key={slot}
+                  className="bg-white rounded-2xl border border-[#EADBC2] p-4 animate-pulse space-y-3"
+                >
+                  <div className="h-36 rounded-xl bg-[#F2E6D0]" />
+                  <div className="h-4 w-3/4 rounded bg-[#F2E6D0]" />
+                  <div className="h-3.5 w-1/2 rounded bg-[#F2E6D0]" />
+                </div>
+              ))}
             </div>
+          ) : displayedServices.length === 0 ? (
+            services.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-dashed border-[#D8C5A5] p-10 text-center">
+                <Wrench className="w-10 h-10 text-[#B89B78] mx-auto mb-2.5" />
+                <h2 className="font-display text-lg font-bold text-[#382619]">
+                  No services listed yet — Be the first to offer a service!
+                </h2>
+                <p className="text-xs text-[#6F5643] mt-1 max-w-md mx-auto">
+                  Every service provider listed here is published by a real account on LocalMarket.
+                  Register your service to start receiving local enquiries and bookings.
+                </p>
+                <button
+                  type="button"
+                  onClick={onOpenProviderModal}
+                  className="mt-4 px-5 py-2.5 rounded-xl bg-[#F5B82E] hover:bg-[#E5A71D] text-[#382619] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  <span>Register Service</span>
+                </button>
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl border border-dashed border-[#D8C5A5] p-10 text-center">
+                <Wrench className="w-10 h-10 text-[#B89B78] mx-auto mb-2.5" />
+                <h2 className="font-display text-lg font-bold text-[#382619]">
+                  No service providers match your filters
+                </h2>
+                <p className="text-xs text-[#6F5643] mt-1">
+                  Try selecting All Cities or broadening your rating, experience, or price filter.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleReset}
+                  className="mt-4 px-5 py-2.5 rounded-xl bg-[#F5B82E] hover:bg-[#E5A71D] text-[#382619] text-xs font-bold cursor-pointer"
+                >
+                  Show All Providers
+                </button>
+              </div>
+            )
           ) : (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

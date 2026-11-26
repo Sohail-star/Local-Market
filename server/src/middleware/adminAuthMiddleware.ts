@@ -157,3 +157,34 @@ export function requireAdminRoles(...allowedRoles: AdminRoleCode[]) {
     next();
   };
 }
+
+/**
+ * Fine-grained permission authorization middleware backed strictly by PostgreSQL AdminRole.permissions.
+ * SUPER_ADMIN retains full platform governance authority.
+ */
+export function requireAdminPermissions(...requiredPermissions: string[]) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction): void => {
+    if (!req.adminAuth) {
+      sendError(res, 401, 'Administrator authentication required.');
+      return;
+    }
+
+    if (req.adminAuth.roles.includes('SUPER_ADMIN')) {
+      next();
+      return;
+    }
+
+    const granted = req.adminAuth.permissions ?? [];
+    const hasAllRequired = requiredPermissions.every((perm) => granted.includes(perm));
+    if (!hasAllRequired) {
+      sendError(
+        res,
+        403,
+        `Access denied. Missing required administrator permission: ${requiredPermissions.join(', ')}.`
+      );
+      return;
+    }
+
+    next();
+  };
+}

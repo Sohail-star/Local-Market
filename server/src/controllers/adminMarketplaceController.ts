@@ -58,6 +58,7 @@ export const updateCategorySchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   groupName: z.string().trim().min(2).max(80).optional(),
   description: z.string().trim().max(240).optional(),
+  sortOrder: z.number().int().min(0).max(10000).optional(),
   reason: z.string().trim().max(240).optional(),
 });
 
@@ -276,6 +277,64 @@ export async function updateAdminProductStatusHandler(
         createdAt: updated.createdAt,
         updatedAt: updated.updatedAt,
       },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteAdminProductHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const prisma = requireDb();
+    const actor = req.adminAuth!;
+    const meta = extractRequestAuditMeta(req);
+    const productId = String(req.params.id);
+
+    const existing = await prisma.product.findUnique({
+      where: { id: productId },
+      select: {
+        id: true,
+        title: true,
+        ownerId: true,
+        city: true,
+        status: true,
+        moderationStatus: true,
+      },
+    });
+
+    if (!existing) {
+      throw new AppError(404, 'Product listing not found.');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.product.delete({
+        where: { id: existing.id },
+      });
+
+      await recordAdminAuditLog(tx, {
+        actorUserId: actor.userId,
+        actorRoleCode: actor.activeRole,
+        action: 'PRODUCT_PERMANENTLY_DELETED',
+        targetType: 'Product',
+        targetId: existing.id,
+        reason: `Permanently deleted product listing "${existing.title}" (${existing.city}).`,
+        previousState: {
+          title: existing.title,
+          ownerId: existing.ownerId,
+          status: existing.status,
+          moderationStatus: existing.moderationStatus,
+        },
+        newState: { deleted: true },
+        meta,
+      });
+    });
+
+    sendSuccess(res, 200, 'Product listing permanently deleted from database.', {
+      id: existing.id,
     });
   } catch (err) {
     next(err);
@@ -549,6 +608,64 @@ export async function updateAdminServiceStatusHandler(
   }
 }
 
+export async function deleteAdminServiceHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const prisma = requireDb();
+    const actor = req.adminAuth!;
+    const meta = extractRequestAuditMeta(req);
+    const serviceId = String(req.params.id);
+
+    const existing = await prisma.service.findUnique({
+      where: { id: serviceId },
+      select: {
+        id: true,
+        title: true,
+        providerId: true,
+        city: true,
+        status: true,
+        moderationStatus: true,
+      },
+    });
+
+    if (!existing) {
+      throw new AppError(404, 'Service listing not found.');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.service.delete({
+        where: { id: existing.id },
+      });
+
+      await recordAdminAuditLog(tx, {
+        actorUserId: actor.userId,
+        actorRoleCode: actor.activeRole,
+        action: 'SERVICE_PERMANENTLY_DELETED',
+        targetType: 'Service',
+        targetId: existing.id,
+        reason: `Permanently deleted service listing "${existing.title}" (${existing.city}).`,
+        previousState: {
+          title: existing.title,
+          providerId: existing.providerId,
+          status: existing.status,
+          moderationStatus: existing.moderationStatus,
+        },
+        newState: { deleted: true },
+        meta,
+      });
+    });
+
+    sendSuccess(res, 200, 'Service listing permanently deleted from database.', {
+      id: existing.id,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function listAdminCategoriesHandler(
   _req: AuthenticatedRequest,
   res: Response,
@@ -672,6 +789,7 @@ export async function updateAdminCategoryHandler(
           ...(body.name ? { name: body.name.trim() } : {}),
           ...(body.groupName ? { groupName: body.groupName.trim() } : {}),
           ...(body.description !== undefined ? { description: body.description.trim() || null } : {}),
+          ...(typeof body.sortOrder === 'number' ? { sortOrder: body.sortOrder } : {}),
         },
         include: {
           _count: { select: { products: true, services: true } },

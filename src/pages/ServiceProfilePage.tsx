@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -18,10 +18,12 @@ import {
 import { EnquiryModal, EnquiryTarget, SubmittedEnquiryPayload } from '../components/EnquiryModals';
 import { SmartImage } from '../components/SmartImage';
 import { startOrFindConversation } from '../services/chatApi';
+import { apiFetchServiceById } from '../services/marketplaceApi';
 import { ServiceItem, UserAccount } from '../types/marketplace';
 
 interface ServiceProfilePageProps {
   services: ServiceItem[];
+  onRefreshServices?: () => Promise<void> | void;
   favoriteServiceIds: string[];
   onToggleFavoriteService: (id: string) => void;
   onContactService: (service: ServiceItem) => void;
@@ -31,6 +33,7 @@ interface ServiceProfilePageProps {
 
 export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
   services,
+  onRefreshServices,
   favoriteServiceIds,
   onToggleFavoriteService,
   onContactService,
@@ -42,8 +45,48 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
   const [enquiryTarget, setEnquiryTarget] = useState<EnquiryTarget | null>(null);
   const [startingChat, setStartingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [fetchedService, setFetchedService] = useState<ServiceItem | null | undefined>(undefined);
+  const [loadingService, setLoadingService] = useState(true);
 
-  const service = services.find((s) => s.id === id);
+  const cachedService = services.find((s) => s.id === id);
+
+  useEffect(() => {
+    let active = true;
+    if (!id) {
+      setFetchedService(null);
+      setLoadingService(false);
+      return;
+    }
+    setLoadingService(true);
+    void onRefreshServices?.();
+    void apiFetchServiceById(id)
+      .then((item) => {
+        if (!active) return;
+        setFetchedService(item);
+      })
+      .catch(() => {
+        if (!active) return;
+        setFetchedService(undefined);
+      })
+      .finally(() => {
+        if (active) setLoadingService(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [id, onRefreshServices]);
+
+  const service = fetchedService === null ? undefined : fetchedService ?? cachedService;
+
+  if (loadingService && !service) {
+    return (
+      <div className="bg-white rounded-2xl border border-[#EADBC2] p-8 animate-pulse space-y-4">
+        <div className="h-6 w-48 rounded bg-[#F0E2C8]" />
+        <div className="h-64 w-full rounded-xl bg-[#F0E2C8]" />
+        <div className="h-4 w-2/3 rounded bg-[#F0E2C8]" />
+      </div>
+    );
+  }
 
   if (!service) {
     return (
@@ -52,7 +95,7 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
           Service Provider Not Found
         </h1>
         <p className="text-sm text-[#6F5643] mt-1">
-          The service profile you requested could not be located.
+          The service profile you requested does not exist or has been removed.
         </p>
         <Link
           to="/services"
@@ -160,7 +203,7 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
               {service.providerVerified && (
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-[#1D8348] bg-emerald-50 px-2.5 py-1 rounded-full">
                   <ShieldCheck className="w-4 h-4" />
-                  Trusted Profile (Demo)
+                  Verified Provider
                 </span>
               )}
             </div>
@@ -168,11 +211,12 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
             <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-[#5C432D] tabular-nums">
               <span className="inline-flex items-center gap-1 font-bold text-[#382619]">
                 <Star className="w-4 h-4 fill-[#F5B82E] text-[#F5B82E]" />
-                {service.rating.toFixed(1)} ({service.reviewCount} sample reviews)
+                {service.rating.toFixed(1)} ({service.reviewCount}{' '}
+                {service.reviewCount === 1 ? 'review' : 'reviews'})
               </span>
               <span className="inline-flex items-center gap-1">
                 <Award className="w-4 h-4 text-[#593B2A]" />
-                {service.experienceYears} years experience (Demo)
+                {service.experienceYears} years experience
               </span>
               <span className="inline-flex items-center gap-1">
                 <Clock className="w-4 h-4 text-[#C98A09]" />
@@ -317,19 +361,20 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
         </div>
       </section>
 
-      {/* Sample Ratings & Reviews Section */}
+      {/* Customer Ratings & Reviews Section */}
       <section className="bg-white rounded-2xl border border-[#EADBC2] p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-lg sm:text-xl font-bold text-[#382619]">
-            Customer Ratings &amp; Reviews (Sample Data)
+            Customer Ratings &amp; Reviews
           </h2>
           <span className="text-xs font-semibold text-[#5C432D] tabular-nums">
-            {service.rating.toFixed(1)} / 5.0 · {service.reviewCount} demo reviews
+            {service.rating.toFixed(1)} / 5.0 · {service.reviewCount}{' '}
+            {service.reviewCount === 1 ? 'review' : 'reviews'}
           </span>
         </div>
 
         {service.sampleReviews.length === 0 ? (
-          <p className="text-xs text-[#6F5643]">No sample reviews added for this demo listing yet.</p>
+          <p className="text-xs text-[#6F5643]">No customer reviews have been posted yet.</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
             {service.sampleReviews.map((rev) => (

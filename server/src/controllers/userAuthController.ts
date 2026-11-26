@@ -11,6 +11,7 @@ import {
   loginUser,
   refreshUserSession,
   registerUser,
+  updateUserCapabilities,
 } from '../services/userAuthService.ts';
 import type { AuthenticatedRequest } from '../types/api.ts';
 import { sendError, sendSuccess } from '../utils/apiResponse.ts';
@@ -167,6 +168,37 @@ export async function getUserMeHandler(
 
     const user = await getUserProfileById(req.auth.userId);
     sendSuccess(res, 200, 'Authenticated user loaded.', { user });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateUserCapabilitiesHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    if (!req.auth) {
+      sendError(res, 401, 'Not authenticated.');
+      return;
+    }
+
+    const capSchema = z.object({
+      buy: z.boolean().optional(),
+      sell: z.boolean().optional(),
+      offerServices: z.boolean().optional(),
+      hireProviders: z.boolean().optional(),
+    });
+
+    const parsed = capSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, 400, 'Invalid capabilities payload.');
+      return;
+    }
+
+    const user = await updateUserCapabilities(req.auth.userId, parsed.data);
+    sendSuccess(res, 200, 'Account capabilities updated.', { user });
   } catch (err) {
     next(err);
   }

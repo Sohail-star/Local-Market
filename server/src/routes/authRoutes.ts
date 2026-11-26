@@ -6,6 +6,7 @@ import {
   logoutUserHandler,
   refreshUserHandler,
   registerUserHandler,
+  updateUserCapabilitiesHandler,
 } from '../controllers/userAuthController.ts';
 import { requireUserAuth } from '../middleware/userAuthMiddleware.ts';
 
@@ -17,5 +18,6 @@ authRoutes.post('/demo', loginDemoUserHandler);
 authRoutes.post('/refresh', refreshUserHandler);
 authRoutes.post('/logout', logoutUserHandler);
 authRoutes.get('/me', requireUserAuth, getUserMeHandler);
+authRoutes.patch('/capabilities', requireUserAuth, updateUserCapabilitiesHandler);
 
 export { authRoutes };

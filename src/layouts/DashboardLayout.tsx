@@ -10,7 +10,6 @@ import {
   LogOut,
   Menu,
   ShoppingBag,
-  Sparkles,
   Store,
   UserCog,
   UserPlus,
@@ -24,7 +23,6 @@ interface DashboardLayoutProps {
   user: UserAccount | null;
   unreadNotificationsCount: number;
   pendingBookingsCount: number;
-  onDemoSignIn: () => void;
   onLogout: () => void;
 }
 
@@ -32,7 +30,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   user,
   unreadNotificationsCount,
   pendingBookingsCount,
-  onDemoSignIn,
   onLogout,
 }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -68,20 +65,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             <UserPlus className="w-4 h-4 text-[#593B2A]" />
             <span>Create Account</span>
           </Link>
-          <button
-            type="button"
-            onClick={onDemoSignIn}
-            className="px-5 py-2.5 rounded-xl bg-[#F5B82E] hover:bg-[#E5A71D] text-[#382619] text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Continue with Demo Account</span>
-          </button>
         </div>
-
-        <p className="text-[11px] text-[#8A7158]">
-          Frontend-only protected view · Real route authorization will be enforced on the backend
-          later.
-        </p>
       </section>
     );
   }

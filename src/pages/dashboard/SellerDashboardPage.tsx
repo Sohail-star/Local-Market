@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Camera,
@@ -31,9 +31,11 @@ interface SellerDashboardPageProps {
   user: UserAccount;
   onActivateSellerCapability: () => void;
   products: Product[];
-  onCreateProduct: (product: Product) => void;
-  onUpdateProduct: (product: Product) => void;
-  onDeleteProduct: (productId: string) => void;
+  loadingProducts?: boolean;
+  onRefreshProducts?: () => Promise<void> | void;
+  onCreateProduct: (product: Product) => Promise<void> | void;
+  onUpdateProduct: (product: Product) => Promise<void> | void;
+  onDeleteProduct: (productId: string) => Promise<void> | void;
   enquiries: MarketplaceEnquiry[];
   onReplyEnquiry: (enquiryId: string, replyNote: string) => void;
 }
@@ -53,6 +55,8 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
   user,
   onActivateSellerCapability,
   products,
+  loadingProducts = false,
+  onRefreshProducts,
   onCreateProduct,
   onUpdateProduct,
   onDeleteProduct,
@@ -63,6 +67,8 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Form state
   const [title, setTitle] = useState('');
@@ -79,6 +85,12 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
 
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (user.capabilities.sell) {
+      void onRefreshProducts?.();
+    }
+  }, [user.capabilities.sell, onRefreshProducts]);
 
   if (!user.capabilities.sell) {
     return (
@@ -175,8 +187,9 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
     e.target.value = '';
   };
 
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const numericPrice = Number(price);
     const numericStock = Number(stock);
 
@@ -207,58 +220,70 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
       province === 'All Provinces' ? getProvinceForCity(resolvedCity) : province;
     const primaryImage = images[0];
 
-    if (editingId) {
-      const existing = myProducts.find((p) => p.id === editingId);
-      if (existing) {
-        onUpdateProduct({
-          ...existing,
+    setSubmitting(true);
+    setFormError(null);
+    setActionError(null);
+
+    try {
+      if (editingId) {
+        const existing = myProducts.find((p) => p.id === editingId);
+        if (existing) {
+          await onUpdateProduct({
+            ...existing,
+            title: title.trim(),
+            category,
+            condition,
+            price: numericPrice,
+            stock: Math.max(1, Math.floor(numericStock)),
+            status: listingStatus,
+            province: resolvedProvince,
+            city: resolvedCity,
+            area: resolvedArea,
+            description: description.trim() || existing.description,
+            image: primaryImage,
+            galleryImages: images,
+          });
+        }
+      } else {
+        const created: Product = {
+          id: `prod-${Date.now()}`,
           title: title.trim(),
           category,
           condition,
           price: numericPrice,
-          stock: Math.max(1, Math.floor(numericStock)),
-          status: listingStatus,
+          badge: 'New',
+          rating: 5.0,
+          reviewCount: 1,
           province: resolvedProvince,
           city: resolvedCity,
           area: resolvedArea,
-          description: description.trim() || existing.description,
+          sellerName: user.name,
+          sellerMemberSince: user.memberSince,
+          sellerVerified: true,
+          sellerPhone: user.phone,
+          description:
+            description.trim() ||
+            `Listed by ${user.name} in ${resolvedArea}, ${resolvedCity}.`,
+          specs: [`Condition: ${condition}`, `${resolvedArea}, ${resolvedCity}`, 'Local Pickup / COD'],
           image: primaryImage,
           galleryImages: images,
-        });
+          stock: Math.max(1, Math.floor(numericStock)),
+          deliveryEstimate: `Same-day pickup in ${resolvedCity}`,
+          ownerId: user.id,
+          status: listingStatus,
+        };
+        await onCreateProduct(created);
       }
-    } else {
-      const created: Product = {
-        id: `prod-${Date.now()}`,
-        title: title.trim(),
-        category,
-        condition,
-        price: numericPrice,
-        badge: 'New',
-        rating: 5.0,
-        reviewCount: 1,
-        province: resolvedProvince,
-        city: resolvedCity,
-        area: resolvedArea,
-        sellerName: user.name,
-        sellerMemberSince: user.memberSince,
-        sellerVerified: true,
-        sellerPhone: user.phone,
-        description:
-          description.trim() ||
-          `Listed by ${user.name} in ${resolvedArea}, ${resolvedCity}.`,
-        specs: [`Condition: ${condition}`, `${resolvedArea}, ${resolvedCity}`, 'Local Pickup / COD'],
-        image: primaryImage,
-        galleryImages: images,
-        stock: Math.max(1, Math.floor(numericStock)),
-        deliveryEstimate: `Same-day pickup in ${resolvedCity}`,
-        ownerId: user.id,
-        status: listingStatus,
-      };
-      onCreateProduct(created);
-    }
 
-    setFormOpen(false);
-    setEditingId(null);
+      setFormOpen(false);
+      setEditingId(null);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to save product listing. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -553,9 +578,16 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl bg-[#593B2A] hover:bg-[#3B2518] text-white text-xs font-bold cursor-pointer"
+                disabled={submitting}
+                className="px-5 py-2 rounded-xl bg-[#593B2A] hover:bg-[#3B2518] disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
               >
-                {editingId ? 'Save Changes' : 'Publish Product'}
+                {submitting
+                  ? editingId
+                    ? 'Saving...'
+                    : 'Publishing...'
+                  : editingId
+                    ? 'Save Changes'
+                    : 'Publish Product'}
               </button>
             </div>
           </form>
@@ -566,7 +598,16 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
       {activeTab === 'products' && (
         <section className="bg-white rounded-2xl border border-[#EADBC2] p-5 space-y-3">
           <h2 className="font-display text-lg font-bold text-[#382619]">My Products</h2>
-          {myProducts.length === 0 ? (
+          {actionError && (
+            <p className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-[#B42318]">
+              {actionError}
+            </p>
+          )}
+          {loadingProducts && myProducts.length === 0 ? (
+            <div className="py-10 text-center space-y-2">
+              <p className="text-xs font-semibold text-[#6F5643]">Loading your product listings...</p>
+            </div>
+          ) : myProducts.length === 0 ? (
             <div className="py-10 text-center space-y-2">
               <Package className="w-10 h-10 text-[#B89B78] mx-auto" />
               <p className="font-display text-base font-bold text-[#382619]">
@@ -614,12 +655,21 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
                       <select
                         aria-label={`Change listing status for ${product.title}`}
                         value={status}
-                        onChange={(e) =>
-                          onUpdateProduct({
-                            ...product,
-                            status: e.target.value as ListingStatus,
-                          })
-                        }
+                        onChange={async (e) => {
+                          setActionError(null);
+                          try {
+                            await onUpdateProduct({
+                              ...product,
+                              status: e.target.value as ListingStatus,
+                            });
+                          } catch (err) {
+                            setActionError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Could not update listing status.'
+                            );
+                          }
+                        }}
                         className="rounded-lg border border-[#D8C5A5] bg-white px-2.5 py-1.5 text-xs font-bold text-[#382619] cursor-pointer"
                       >
                         <option value="Active">Active</option>
@@ -649,9 +699,18 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => {
-                              onDeleteProduct(product.id);
-                              setDeleteConfirmId(null);
+                            onClick={async () => {
+                              setActionError(null);
+                              try {
+                                await onDeleteProduct(product.id);
+                                setDeleteConfirmId(null);
+                              } catch (err) {
+                                setActionError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Could not delete product listing.'
+                                );
+                              }
                             }}
                             className="px-2.5 py-1.5 rounded-lg bg-[#B42318] text-white text-xs font-bold cursor-pointer"
                           >

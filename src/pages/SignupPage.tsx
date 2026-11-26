@@ -10,6 +10,7 @@ import {
   Lock,
   Mail,
   Phone,
+  ShieldCheck,
   ShoppingBag,
   ShoppingCart,
   Store,
@@ -280,7 +281,7 @@ export const SignupPage: React.FC<SignupPageProps> = ({ defaultCity, onAuthentic
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Hamza Afridi"
+                  placeholder="Enter your full name"
                   className="w-full rounded-xl border border-[#D8C5A5] pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:border-[#593B2A]"
                 />
               </div>
@@ -301,7 +302,7 @@ export const SignupPage: React.FC<SignupPageProps> = ({ defaultCity, onAuthentic
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.pk"
+                  placeholder="name@example.com"
                   className="w-full rounded-xl border border-[#D8C5A5] pl-10 pr-3 py-2.5 text-sm focus:outline-none focus:border-[#593B2A]"
                 />
               </div>
@@ -474,8 +475,8 @@ export const SignupPage: React.FC<SignupPageProps> = ({ defaultCity, onAuthentic
                 and{' '}
                 <Link to="/privacy" className="font-bold text-[#593B2A] underline">
                   Privacy Policy
-                </Link>{' '}
-                (Frontend Demo).
+                </Link>
+                .
               </span>
             </label>
 
@@ -487,6 +488,24 @@ export const SignupPage: React.FC<SignupPageProps> = ({ defaultCity, onAuthentic
               <span>{isSubmitting ? 'Creating Account...' : 'Create Account'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+          </div>
+
+          {/* Dedicated Administrative Access Notice */}
+          <div className="pt-4 border-t border-[#F0E3CC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs text-[#6F5643]">
+              <ShieldCheck className="w-4 h-4 text-[#593B2A] shrink-0" />
+              <span>
+                Administrator? Platform staff accounts are provisioned internally and sign in via
+                the separate Admin Portal.
+              </span>
+            </div>
+            <Link
+              to="/admin/login"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#EADBC2] bg-[#FFF9ED] hover:bg-[#FFF2D4] text-xs font-extrabold text-[#593B2A] whitespace-nowrap shrink-0 transition-colors"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#593B2A]" />
+              <span>Admin Portal</span>
+            </Link>
           </div>
         </form>
       </div>

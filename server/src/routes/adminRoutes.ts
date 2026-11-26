@@ -1,9 +1,39 @@
 import { Router } from 'express';
 import {
+  createAnnouncementSchema,
+  createPlatformAnnouncementHandler,
+  deleteAdminCategoryHandler,
+  getAdminAnalyticsHandler,
+  getAdminOverviewHandler,
+  getAdminUserDetailHandler,
+  getPlatformSettingsHandler,
+  listAdminAccountSessionsHandler,
+  listAdminBookingsHandler,
+  listAdminOrdersHandler,
+  listAdminProvidersHandler,
+  listPlatformAnnouncementsHandler,
+  updateAdminBookingStatusHandler,
+  updateAdminBookingStatusSchema,
+  updateAdminOrderStatusHandler,
+  updateAdminOrderStatusSchema,
+  updateAdminProductDetailsHandler,
+  updateAdminProductDetailsSchema,
+  updateAdminServiceDetailsHandler,
+  updateAdminServiceDetailsSchema,
+  updateAdminUserProfileHandler,
+  updateAdminUserProfileSchema,
+  updateMarketplaceUserStatusHandler,
+  updateMarketplaceUserStatusSchema,
+  updatePlatformSettingsHandler,
+  updatePlatformSettingsSchema,
+} from '../controllers/adminControlController.ts';
+import {
   createAdminCategoryHandler,
   createAdminLocationHandler,
   createCategorySchema,
   createLocationSchema,
+  deleteAdminProductHandler,
+  deleteAdminServiceHandler,
   listAdminCategoriesHandler,
   listAdminLocationsHandler,
   listAdminProductsHandler,
@@ -34,7 +64,25 @@ import {
   updateUserVerificationSchema,
 } from '../controllers/adminManagementController.ts';
 import {
+  approveAdminAdvertisementHandler,
+  createAdminAdvertisementHandler,
+  createAdvertisementSchema,
+  deleteAdminAdvertisementHandler,
+  getAdminAdvertisementByIdHandler,
+  getAdvertisementAnalyticsHandler,
+  listAdminAdvertisementsHandler,
+  rejectAdminAdvertisementHandler,
+  rejectAdvertisementSchema,
+  updateAdminAdvertisementHandler,
+  updateAdminAdvertisementStatusHandler,
+  updateAdvertisementSchema,
+  updateAdvertisementStatusSchema,
+  uploadAdImageSchema,
+  uploadAdvertisementBannerHandler,
+} from '../controllers/advertisementController.ts';
+import {
   requireAdminAuth,
+  requireAdminPermissions,
   requireAdminRoles,
 } from '../middleware/adminAuthMiddleware.ts';
 import { validateRequest } from '../middleware/validateRequest.ts';
@@ -48,11 +96,36 @@ adminRoutes.use('/auth', adminAuthRoutes);
 // All non-auth /api/admin/* endpoints require a verified server-side admin session
 adminRoutes.use(requireAdminAuth);
 
-// Admin accounts & RBAC role management
+// =============================================================================
+// Overview & Real PostgreSQL Analytics
+// =============================================================================
+
+adminRoutes.get(
+  '/overview',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT'),
+  getAdminOverviewHandler
+);
+
+adminRoutes.get(
+  '/analytics',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT'),
+  getAdminAnalyticsHandler
+);
+
+// =============================================================================
+// Admin Accounts, RBAC Role Governance & Login Session History
+// =============================================================================
+
 adminRoutes.get(
   '/accounts',
   requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
   listAdminAccountsHandler
+);
+
+adminRoutes.get(
+  '/accounts/:userId/sessions',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  listAdminAccountSessionsHandler
 );
 
 adminRoutes.post(
@@ -76,11 +149,34 @@ adminRoutes.patch(
   updateAccountStatusHandler
 );
 
-// Marketplace user management (keeps ordinary capabilities separate from admin auth)
+// =============================================================================
+// Marketplace User & Service Provider Management
+// =============================================================================
+
 adminRoutes.get(
   '/users',
   requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'SUPPORT'),
   listMarketplaceUsersHandler
+);
+
+adminRoutes.get(
+  '/users/:userId',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'SUPPORT'),
+  getAdminUserDetailHandler
+);
+
+adminRoutes.patch(
+  '/users/:userId',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  validateRequest({ body: updateAdminUserProfileSchema }),
+  updateAdminUserProfileHandler
+);
+
+adminRoutes.patch(
+  '/users/:userId/status',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  validateRequest({ body: updateMarketplaceUserStatusSchema }),
+  updateMarketplaceUserStatusHandler
 );
 
 adminRoutes.patch(
@@ -90,11 +186,27 @@ adminRoutes.patch(
   updateUserVerificationHandler
 );
 
-// Marketplace catalog & listings governance
+adminRoutes.get(
+  '/providers',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT'),
+  listAdminProvidersHandler
+);
+
+// =============================================================================
+// Marketplace Catalog, Products, Services, Categories & Locations
+// =============================================================================
+
 adminRoutes.get(
   '/marketplace/products',
   requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR'),
   listAdminProductsHandler
+);
+
+adminRoutes.patch(
+  '/marketplace/products/:id',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR'),
+  validateRequest({ body: updateAdminProductDetailsSchema }),
+  updateAdminProductDetailsHandler
 );
 
 adminRoutes.patch(
@@ -104,6 +216,12 @@ adminRoutes.patch(
   updateAdminProductStatusHandler
 );
 
+adminRoutes.delete(
+  '/marketplace/products/:id',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  deleteAdminProductHandler
+);
+
 adminRoutes.get(
   '/marketplace/services',
   requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR'),
@@ -111,10 +229,23 @@ adminRoutes.get(
 );
 
 adminRoutes.patch(
+  '/marketplace/services/:id',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR'),
+  validateRequest({ body: updateAdminServiceDetailsSchema }),
+  updateAdminServiceDetailsHandler
+);
+
+adminRoutes.patch(
   '/marketplace/services/:id/status',
   requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR'),
   validateRequest({ body: updateServiceStatusSchema }),
   updateAdminServiceStatusHandler
+);
+
+adminRoutes.delete(
+  '/marketplace/services/:id',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  deleteAdminServiceHandler
 );
 
 adminRoutes.get(
@@ -137,6 +268,12 @@ adminRoutes.patch(
   updateAdminCategoryHandler
 );
 
+adminRoutes.delete(
+  '/marketplace/categories/:id',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  deleteAdminCategoryHandler
+);
+
 adminRoutes.get(
   '/marketplace/locations',
   requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR'),
@@ -157,7 +294,40 @@ adminRoutes.patch(
   updateAdminLocationHandler
 );
 
-// Moderation & abuse reports
+// =============================================================================
+// Order & Service Booking Governance
+// =============================================================================
+
+adminRoutes.get(
+  '/orders',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'SUPPORT'),
+  listAdminOrdersHandler
+);
+
+adminRoutes.patch(
+  '/orders/:id/status',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  validateRequest({ body: updateAdminOrderStatusSchema }),
+  updateAdminOrderStatusHandler
+);
+
+adminRoutes.get(
+  '/bookings',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'SUPPORT'),
+  listAdminBookingsHandler
+);
+
+adminRoutes.patch(
+  '/bookings/:id/status',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  validateRequest({ body: updateAdminBookingStatusSchema }),
+  updateAdminBookingStatusHandler
+);
+
+// =============================================================================
+// Moderation, Abuse Reports, Announcements, Settings & Audit Logs
+// =============================================================================
+
 adminRoutes.get(
   '/reports',
   requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT'),
@@ -171,11 +341,114 @@ adminRoutes.patch(
   updateAbuseReportHandler
 );
 
+adminRoutes.get(
+  '/announcements',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT'),
+  listPlatformAnnouncementsHandler
+);
+
+adminRoutes.post(
+  '/announcements',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  validateRequest({ body: createAnnouncementSchema }),
+  createPlatformAnnouncementHandler
+);
+
+adminRoutes.get(
+  '/settings',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  getPlatformSettingsHandler
+);
+
+adminRoutes.put(
+  '/settings',
+  requireAdminRoles('SUPER_ADMIN'),
+  validateRequest({ body: updatePlatformSettingsSchema }),
+  updatePlatformSettingsHandler
+);
+
 // Immutable AdminAuditLog inspection
 adminRoutes.get(
   '/audit-logs',
   requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
   listAdminAuditLogsHandler
+);
+
+// =============================================================================
+// Role-Protected Advertisement Management & Analytics
+// =============================================================================
+
+adminRoutes.get(
+  '/advertisements',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT'),
+  requireAdminPermissions('admin:ads:read'),
+  listAdminAdvertisementsHandler
+);
+
+adminRoutes.get(
+  '/advertisements/analytics',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT'),
+  requireAdminPermissions('admin:ads:analytics'),
+  getAdvertisementAnalyticsHandler
+);
+
+adminRoutes.post(
+  '/advertisements/upload',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  requireAdminPermissions('admin:ads:upload'),
+  validateRequest({ body: uploadAdImageSchema }),
+  uploadAdvertisementBannerHandler
+);
+
+adminRoutes.post(
+  '/advertisements',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  requireAdminPermissions('admin:ads:create'),
+  validateRequest({ body: createAdvertisementSchema }),
+  createAdminAdvertisementHandler
+);
+
+adminRoutes.get(
+  '/advertisements/:id',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT'),
+  requireAdminPermissions('admin:ads:read'),
+  getAdminAdvertisementByIdHandler
+);
+
+adminRoutes.put(
+  '/advertisements/:id',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  requireAdminPermissions('admin:ads:update'),
+  validateRequest({ body: updateAdvertisementSchema }),
+  updateAdminAdvertisementHandler
+);
+
+adminRoutes.patch(
+  '/advertisements/:id/status',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR'),
+  validateRequest({ body: updateAdvertisementStatusSchema }),
+  updateAdminAdvertisementStatusHandler
+);
+
+adminRoutes.post(
+  '/advertisements/:id/approve',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  requireAdminPermissions('admin:ads:approve'),
+  approveAdminAdvertisementHandler
+);
+
+adminRoutes.post(
+  '/advertisements/:id/reject',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR'),
+  validateRequest({ body: rejectAdvertisementSchema }),
+  rejectAdminAdvertisementHandler
+);
+
+adminRoutes.delete(
+  '/advertisements/:id',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  requireAdminPermissions('admin:ads:delete'),
+  deleteAdminAdvertisementHandler
 );
 
 export { adminRoutes };

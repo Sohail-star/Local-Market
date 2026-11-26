@@ -19,10 +19,12 @@ import { EnquiryModal, EnquiryTarget, SubmittedEnquiryPayload } from '../compone
 import { ProductCard } from '../components/ProductCard';
 import { SmartImage } from '../components/SmartImage';
 import { startOrFindConversation } from '../services/chatApi';
+import { apiFetchProductById } from '../services/marketplaceApi';
 import { Product, UserAccount } from '../types/marketplace';
 
 interface ProductDetailPageProps {
   products: Product[];
+  onRefreshProducts?: () => Promise<void> | void;
   favoriteIds: string[];
   onToggleFavorite: (id: string) => void;
   onAddToCart: (product: Product, quantity: number) => void;
@@ -33,6 +35,7 @@ interface ProductDetailPageProps {
 
 export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   products,
+  onRefreshProducts,
   favoriteIds,
   onToggleFavorite,
   onAddToCart,
@@ -47,13 +50,50 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [enquiryTarget, setEnquiryTarget] = useState<EnquiryTarget | null>(null);
   const [startingChat, setStartingChat] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [fetchedProduct, setFetchedProduct] = useState<Product | null | undefined>(undefined);
+  const [loadingDetail, setLoadingDetail] = useState(true);
 
   useEffect(() => {
     setSelectedImageIdx(0);
     setQuantity(1);
+    void onRefreshProducts?.();
+  }, [id, onRefreshProducts]);
+
+  useEffect(() => {
+    if (!id) {
+      setFetchedProduct(null);
+      setLoadingDetail(false);
+      return;
+    }
+    let active = true;
+    setLoadingDetail(true);
+    void apiFetchProductById(id)
+      .then((item) => {
+        if (!active) return;
+        setFetchedProduct(item);
+      })
+      .catch(() => {
+        if (!active) return;
+        setFetchedProduct(null);
+      })
+      .finally(() => {
+        if (active) setLoadingDetail(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [id]);
 
-  const product = products.find((p) => p.id === id);
+  const listProduct = products.find((p) => p.id === id);
+  const product = fetchedProduct === undefined ? listProduct : fetchedProduct;
+
+  if (loadingDetail && !product) {
+    return (
+      <div className="bg-white rounded-2xl border border-[#EADBC2] p-8 text-center">
+        <p className="text-sm font-semibold text-[#6F5643]">Loading product details...</p>
+      </div>
+    );
+  }
 
   if (!product) {
     return (
@@ -189,7 +229,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <Star className="w-4 h-4 fill-[#F5B82E] text-[#F5B82E]" />
               {product.rating.toFixed(1)}
             </span>
-            <span>({product.reviewCount} sample reviews)</span>
+            <span>({product.reviewCount} {product.reviewCount === 1 ? 'review' : 'reviews'})</span>
             <span aria-hidden="true">·</span>
             <span className="text-[#1D8348] font-semibold">{product.stock} in stock</span>
           </div>
@@ -229,7 +269,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <p className="font-bold text-sm text-[#382619]">{product.sellerName}</p>
                   <p className="text-[11px] text-[#6F5643] flex items-center gap-1">
                     <Calendar className="w-3 h-3" />
-                    <span>Member since {product.sellerMemberSince} (Demo Profile)</span>
+                    <span>Member since {product.sellerMemberSince}</span>
                   </p>
                 </div>
               </div>

@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import { env } from './config/env.ts';
 import { apiNotFoundHandler, errorHandler } from './middleware/errorHandler.ts';
 import { apiRouter } from './routes/index.ts';
+import { AD_UPLOAD_DIR } from './services/adStorageService.ts';
 import { sendError } from './utils/apiResponse.ts';
 import { httpRequestLogger } from './utils/logger.ts';
 
@@ -74,16 +75,41 @@ export function createApiApp(): Express {
     },
   });
 
-  app.use(express.json({ limit: '8mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '8mb' }));
+  app.use(express.json({ limit: '15mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '15mb' }));
   app.use(cookieParser());
   app.use(httpRequestLogger);
 
-  app.use(['/api/admin', '/api/auth', '/api/chat'], (_req, res, next) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    next();
-  });
+  // Serve uploaded advertisement banners from disk storage (never stored as blobs in PostgreSQL)
+  app.use(
+    '/uploads/advertisements',
+    express.static(AD_UPLOAD_DIR, {
+      dotfiles: 'deny',
+      index: false,
+      maxAge: '1d',
+      setHeaders(res) {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+      },
+    })
+  );
+
+  app.use(
+    [
+      '/api/admin',
+      '/api/advertisements',
+      '/api/auth',
+      '/api/chat',
+      '/api/products',
+      '/api/services',
+      '/api/dashboard',
+    ],
+    (_req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      next();
+    }
+  );
 
   app.use('/api', apiCors, apiLimiter, apiRouter);
   app.use('/api', apiNotFoundHandler);

@@ -115,6 +115,9 @@ export interface Product {
   province: string;
   city: Exclude<CityName, 'All Cities'>;
   area: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  mapAddress?: string | null;
   sellerName: string;
   sellerMemberSince: string;
   sellerVerified: boolean;
@@ -141,6 +144,9 @@ export interface ServiceItem {
   province: string;
   city: Exclude<CityName, 'All Cities'>;
   area: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  mapAddress?: string | null;
   serviceAreas: string[];
   workingHours: string;
   availability: ServiceAvailability;

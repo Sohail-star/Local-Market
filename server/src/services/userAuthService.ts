@@ -378,6 +378,54 @@ export async function getUserProfileById(userId: string): Promise<UserAccountDto
   return mapUserRecordToDto(user);
 }
 
+export async function updateUserCapabilities(
+  userId: string,
+  capabilities: {
+    buy?: boolean;
+    sell?: boolean;
+    offerServices?: boolean;
+    hireProviders?: boolean;
+  }
+): Promise<UserAccountDto> {
+  const prisma = getPrismaClient();
+  if (!prisma) {
+    throw new AppError(503, 'Database unavailable.');
+  }
+
+  const pairs: Array<{ capability: CapabilityType; isEnabled: boolean | undefined }> = [
+    { capability: 'BUY', isEnabled: capabilities.buy },
+    { capability: 'SELL', isEnabled: capabilities.sell },
+    { capability: 'OFFER_SERVICES', isEnabled: capabilities.offerServices },
+    { capability: 'HIRE_PROVIDERS', isEnabled: capabilities.hireProviders },
+  ];
+
+  await prisma.$transaction(async (tx) => {
+    for (const pair of pairs) {
+      if (typeof pair.isEnabled !== 'boolean') continue;
+      await tx.userCapability.upsert({
+        where: {
+          userId_capability: {
+            userId,
+            capability: pair.capability,
+          },
+        },
+        update: {
+          isEnabled: pair.isEnabled,
+          pausedAt: pair.isEnabled ? null : new Date(),
+        },
+        create: {
+          userId,
+          capability: pair.capability,
+          isEnabled: pair.isEnabled,
+          pausedAt: pair.isEnabled ? null : new Date(),
+        },
+      });
+    }
+  });
+
+  return getUserProfileById(userId);
+}
+
 export async function refreshUserSession(refreshToken: string): Promise<UserAuthResult> {
   const prisma = getPrismaClient();
   if (!prisma) {

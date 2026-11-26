@@ -1,4 +1,5 @@
 import type { NextFunction, Response } from 'express';
+import { env } from '../config/env.ts';
 import { getPrismaClient } from '../config/prisma.ts';
 import {
   USER_ACCESS_COOKIE,
@@ -25,6 +26,29 @@ function extractUserAccessToken(req: AuthenticatedRequest): string | null {
   return null;
 }
 
+function isAllowedMutationOrigin(req: AuthenticatedRequest): boolean {
+  const rawOrigin = req.headers.origin;
+  const origin = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin;
+  if (!origin) return true;
+  if (env.allowedOrigins.includes(origin)) return true;
+
+  const rawForwardedHost = req.headers['x-forwarded-host'];
+  const forwardedHost = (
+    Array.isArray(rawForwardedHost) ? rawForwardedHost[0] : rawForwardedHost
+  )
+    ?.split(',')[0]
+    ?.trim();
+  const rawHost = req.headers.host;
+  const requestHost = forwardedHost || (Array.isArray(rawHost) ? rawHost[0] : rawHost);
+
+  try {
+    const originUrl = new URL(origin);
+    return Boolean(requestHost && originUrl.host === requestHost);
+  } catch {
+    return false;
+  }
+}
+
 export async function requireUserAuth(
   req: AuthenticatedRequest,
   res: Response,
@@ -35,9 +59,15 @@ export async function requireUserAuth(
     return;
   }
 
+  const isMutating = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method.toUpperCase());
+  if (isMutating && !isAllowedMutationOrigin(req)) {
+    sendError(res, 403, 'Cross-origin request blocked.');
+    return;
+  }
+
   const token = extractUserAccessToken(req);
   if (!token) {
-    sendError(res, 401, 'Please sign in to access LocalMarket messaging.');
+    sendError(res, 401, 'Please sign in to your LocalMarket account to continue.');
     return;
   }
 

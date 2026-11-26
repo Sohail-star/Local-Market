@@ -4,6 +4,7 @@ import { ArrowLeft, Layers, RotateCcw, Search, Users } from 'lucide-react';
 import { LocationSelector } from '../components/LocationSelector';
 import { ProductCard } from '../components/ProductCard';
 import { ServiceCard } from '../components/ServiceCard';
+import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { ALL_CATEGORY_GROUPS, PRODUCT_CATEGORY_GROUP } from '../data/categories';
 import { ProvinceName } from '../data/locations';
 import { ALL_SERVICE_CATEGORIES } from '../data/marketplaceData';
@@ -459,14 +460,16 @@ export const CategorySlugPage: React.FC<CategorySlugPageProps> = ({
         </div>
       </section>
 
+      <SponsoredAdSlot placement="CATEGORY_PAGE" targetCategory={title} maxAds={1} />
+
       {matchedProducts.length === 0 && matchedServices.length === 0 ? (
         <div className="bg-white rounded-2xl border border-dashed border-[#D8C5A5] p-10 text-center">
           <p className="font-display text-lg font-bold text-[#382619]">
-            No demo listings yet under &ldquo;{title}&rdquo;
+            No listings yet under &ldquo;{title}&rdquo;
           </p>
           <p className="text-xs text-[#6F5643] mt-1">
-            Explore our full Buy &amp; Sell catalog or Services Directory to browse available demo
-            listings.
+            Explore our full Buy &amp; Sell catalog or Services Directory to browse available
+            listings across Pakistan.
           </p>
           <div className="mt-4 flex justify-center gap-2.5">
             <Link

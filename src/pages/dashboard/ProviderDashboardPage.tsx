@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CalendarCheck,
@@ -36,9 +36,11 @@ interface ProviderDashboardPageProps {
   user: UserAccount;
   onActivateProviderCapability: () => void;
   services: ServiceItem[];
-  onCreateService: (service: ServiceItem) => void;
-  onUpdateService: (service: ServiceItem) => void;
-  onDeleteService: (serviceId: string) => void;
+  loadingServices?: boolean;
+  onRefreshServices?: () => Promise<void> | void;
+  onCreateService: (service: ServiceItem) => Promise<void> | void;
+  onUpdateService: (service: ServiceItem) => Promise<void> | void;
+  onDeleteService: (serviceId: string) => Promise<void> | void;
   bookings: ServiceBooking[];
   onUpdateBookingStatus: (bookingId: string, status: BookingStatus) => void;
   enquiries: MarketplaceEnquiry[];
@@ -89,6 +91,8 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
   user,
   onActivateProviderCapability,
   services,
+  loadingServices = false,
+  onRefreshServices,
   onCreateService,
   onUpdateService,
   onDeleteService,
@@ -101,6 +105,8 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Service Form State
   const [title, setTitle] = useState('');
@@ -116,6 +122,12 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
   const [images, setImages] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (user.capabilities.offerServices) {
+      void onRefreshServices?.();
+    }
+  }, [user.capabilities.offerServices, onRefreshServices]);
 
   if (!user.capabilities.offerServices) {
     return (
@@ -215,8 +227,9 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
     e.target.value = '';
   };
 
-  const handleSaveService = (e: React.FormEvent) => {
+  const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     const numericPrice = Number(startingPrice);
     if (!title.trim()) {
       setFormError('Service title is required.');
@@ -247,63 +260,75 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
     const groupMeta = groupForCategory(categoryName);
     const primaryImage = images[0];
 
-    if (editingId) {
-      const existing = myServices.find((s) => s.id === editingId);
-      if (existing) {
-        onUpdateService({
-          ...existing,
+    setSubmitting(true);
+    setFormError(null);
+    setActionError(null);
+
+    try {
+      if (editingId) {
+        const existing = myServices.find((s) => s.id === editingId);
+        if (existing) {
+          await onUpdateService({
+            ...existing,
+            title: title.trim(),
+            categoryName,
+            serviceGroup: groupMeta.group,
+            categoryKey: groupMeta.key,
+            startingPrice: numericPrice,
+            workingHours: workingHours.trim() || existing.workingHours,
+            availability,
+            province: resolvedProvince,
+            city: resolvedCity,
+            area: resolvedArea,
+            serviceAreas: finalAreas,
+            description: description.trim() || existing.description,
+            image: primaryImage,
+            galleryImages: images,
+          });
+        }
+      } else {
+        const created: ServiceItem = {
+          id: `srv-${Date.now()}`,
           title: title.trim(),
           categoryName,
           serviceGroup: groupMeta.group,
           categoryKey: groupMeta.key,
           startingPrice: numericPrice,
-          workingHours: workingHours.trim() || existing.workingHours,
-          availability,
+          rating: 5.0,
+          reviewCount: 1,
           province: resolvedProvince,
           city: resolvedCity,
           area: resolvedArea,
           serviceAreas: finalAreas,
-          description: description.trim() || existing.description,
+          workingHours: workingHours.trim() || 'By appointment',
+          availability,
+          providerName: user.name,
+          providerVerified: true,
+          experienceYears: 1,
+          phone: user.phone,
+          responseTime: 'Responds promptly',
+          description:
+            description.trim() ||
+            `Professional ${categoryName} services in ${resolvedCity}.`,
+          includedTasks: ['Onsite Inspection', 'Clear Estimate', 'Quality Service'],
+          sampleReviews: [],
           image: primaryImage,
           galleryImages: images,
-        });
+          ownerId: user.id,
+          status: 'Active',
+        };
+        await onCreateService(created);
       }
-    } else {
-      const created: ServiceItem = {
-        id: `srv-${Date.now()}`,
-        title: title.trim(),
-        categoryName,
-        serviceGroup: groupMeta.group,
-        categoryKey: groupMeta.key,
-        startingPrice: numericPrice,
-        rating: 5.0,
-        reviewCount: 1,
-        province: resolvedProvince,
-        city: resolvedCity,
-        area: resolvedArea,
-        serviceAreas: finalAreas,
-        workingHours: workingHours.trim() || 'By appointment',
-        availability,
-        providerName: user.name,
-        providerVerified: true,
-        experienceYears: 1,
-        phone: user.phone,
-        responseTime: 'Responds promptly',
-        description:
-          description.trim() ||
-          `Professional ${categoryName} services in ${resolvedCity}.`,
-        includedTasks: ['Onsite Inspection', 'Clear Estimate', 'Quality Service'],
-        sampleReviews: [],
-        image: primaryImage,
-        galleryImages: images,
-        ownerId: user.id,
-        status: 'Active',
-      };
-      onCreateService(created);
-    }
 
-    setFormOpen(false);
-    setEditingId(null);
+      setFormOpen(false);
+      setEditingId(null);
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to save service listing. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -610,9 +635,16 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-xl bg-[#F5B82E] hover:bg-[#E5A71D] text-[#382619] text-xs font-extrabold cursor-pointer"
+                disabled={submitting}
+                className="px-5 py-2 rounded-xl bg-[#F5B82E] hover:bg-[#E5A71D] disabled:opacity-60 text-[#382619] text-xs font-extrabold cursor-pointer"
               >
-                {editingId ? 'Save Changes' : 'Publish Service'}
+                {submitting
+                  ? editingId
+                    ? 'Saving...'
+                    : 'Publishing...'
+                  : editingId
+                    ? 'Save Changes'
+                    : 'Publish Service'}
               </button>
             </div>
           </form>
@@ -623,7 +655,16 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
       {activeTab === 'services' && (
         <section className="bg-white rounded-2xl border border-[#EADBC2] p-5 space-y-3">
           <h2 className="font-display text-lg font-bold text-[#382619]">My Services</h2>
-          {myServices.length === 0 ? (
+          {actionError && (
+            <p className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-[#B42318]">
+              {actionError}
+            </p>
+          )}
+          {loadingServices && myServices.length === 0 ? (
+            <div className="py-10 text-center space-y-2">
+              <p className="text-xs font-semibold text-[#6F5643]">Loading your service listings...</p>
+            </div>
+          ) : myServices.length === 0 ? (
             <div className="py-10 text-center space-y-2">
               <Wrench className="w-10 h-10 text-[#B89B78] mx-auto" />
               <p className="font-display text-base font-bold text-[#382619]">
@@ -685,9 +726,18 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => {
-                              onDeleteService(srv.id);
-                              setDeleteConfirmId(null);
+                            onClick={async () => {
+                              setActionError(null);
+                              try {
+                                await onDeleteService(srv.id);
+                                setDeleteConfirmId(null);
+                              } catch (err) {
+                                setActionError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Could not delete service listing.'
+                                );
+                              }
                             }}
                             className="px-2.5 py-1.5 rounded-lg bg-[#B42318] text-white text-xs font-bold cursor-pointer"
                           >

@@ -296,14 +296,29 @@ export const Footer: React.FC<FooterProps> = ({
                 Terms &amp; Conditions
               </Link>
             </li>
+            <li className="pt-1">
+              <Link
+                to="/admin/login"
+                className="inline-flex items-center gap-1.5 text-[#F5B82E] hover:text-white font-semibold transition-colors"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Admin Portal</span>
+              </Link>
+            </li>
           </ul>
         </div>
       </div>
 
       <div className="border-t border-[#593B2A] py-4 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#C8B290]">
-          <p>© {new Date().getFullYear()} LocalMarket Pakistan. Shop Local, Support Local.</p>
-          <p>Demo Listings &amp; Sample Metrics · Frontend Preview</p>
+          <p>© LocalMarket Pakistan. Shop Local, Support Local.</p>
+          <Link
+            to="/admin/login"
+            className="inline-flex items-center gap-1.5 text-[#EADBC2] hover:text-[#F5B82E] font-semibold transition-colors"
+          >
+            <ShieldCheck className="w-3.5 h-3.5 text-[#F5B82E]" />
+            <span>Administrator Sign In</span>
+          </Link>
         </div>
       </div>
     </footer>

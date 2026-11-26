@@ -155,6 +155,38 @@ enum ChatMessageType {
   IMAGE
 }
 
+enum AdvertisementType {
+  HOMEPAGE_MAIN_BANNER
+  PROMOTIONAL_BANNER
+  CATEGORY_BANNER
+  SPONSORED_SECTION
+  FEATURED_CAMPAIGN
+}
+
+enum AdvertisementPlacement {
+  HOMEPAGE_TOP_CAROUSEL
+  HOMEPAGE_PROMO_SECTION
+  CATEGORY_PAGE
+  MARKETPLACE_LISTING_SECTION
+  SERVICES_SECTION
+}
+
+enum AdvertisementStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  REJECTED
+  EXPIRED
+}
+
+enum AdvertisementEventType {
+  IMPRESSION
+  CLICK
+}
+
 // =============================================================================
 // System Health Baseline (Milestone 1)
 // =============================================================================
@@ -221,6 +253,14 @@ model User {
   filedReports    AbuseReport[] @relation("ReportFiler")
   reportsAgainst  AbuseReport[] @relation("ReportedUser")
   assignedReports AbuseReport[] @relation("ReportAssignee")
+
+  // Admin Advertisement Management relationships
+  createdAdvertisements  Advertisement[] @relation("AdvertisementCreator")
+  approvedAdvertisements Advertisement[] @relation("AdvertisementApprover")
+
+  // Super Admin Platform Settings & Announcements relationships
+  updatedPlatformSettings      PlatformSetting[]      @relation("PlatformSettingUpdater")
+  createdPlatformAnnouncements PlatformAnnouncement[] @relation("PlatformAnnouncementCreator")
 
   @@index([city, area])
   @@index([accountStatus])
@@ -321,6 +361,9 @@ model Product {
   province            String
   city                String
   area                String
+  latitude            Float?
+  longitude           Float?
+  mapAddress          String?
   sellerPhoneSnapshot String
   status              ProductStatus    @default(ACTIVE)
   moderationStatus    ModerationStatus @default(APPROVED)
@@ -383,9 +426,14 @@ model Service {
   contactPhone     String
   responseTime     String
   includedTasks    String[]
+  imageUrl         String?
+  galleryImages    String[]            @default([])
   province         String
   city             String
   primaryArea      String
+  latitude         Float?
+  longitude        Float?
+  mapAddress       String?
   status           ServiceStatus       @default(ACTIVE)
   moderationStatus ModerationStatus    @default(APPROVED)
   ratingAverage    Decimal             @default(0) @db.Decimal(3, 2)
@@ -804,4 +852,95 @@ model AbuseReport {
   @@index([status, createdAt])
   @@index([targetType, status])
   @@map("abuse_reports")
+}
+
+// =============================================================================
+// Role-Protected Admin Advertisement Management & Analytics
+// =============================================================================
+
+model Advertisement {
+  id              String                 @id @default(cuid())
+  title           String
+  description     String?
+  imageUrl        String
+  imageStorageKey String?
+  imageMimeType   String?
+  imageSizeBytes  Int?
+  type            AdvertisementType      @default(HOMEPAGE_MAIN_BANNER)
+  placement       AdvertisementPlacement @default(HOMEPAGE_TOP_CAROUSEL)
+  targetCategory  String?
+  destinationUrl  String
+  ctaText         String                 @default("Learn More")
+  startDate       DateTime
+  endDate         DateTime
+  priority        Int                    @default(10)
+  status          AdvertisementStatus    @default(DRAFT)
+  rejectionReason String?
+  createdById     String
+  approvedById    String?
+  approvedAt      DateTime?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  createdBy  User                     @relation("AdvertisementCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy User?                    @relation("AdvertisementApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  analytics  AdvertisementAnalytics[]
+
+  @@index([status, placement, startDate, endDate])
+  @@index([priority])
+  @@index([createdById])
+  @@index([targetCategory])
+  @@map("advertisements")
+}
+
+model AdvertisementAnalytics {
+  id              String                 @id @default(cuid())
+  advertisementId String
+  eventType       AdvertisementEventType
+  visitorKey      String?
+  createdAt       DateTime               @default(now())
+
+  advertisement Advertisement @relation(fields: [advertisementId], references: [id], onDelete: Cascade)
+
+  @@index([advertisementId, eventType, createdAt])
+  @@index([advertisementId, eventType, visitorKey, createdAt])
+  @@index([createdAt])
+  @@map("advertisement_analytics")
+}
+
+// =============================================================================
+// Super Admin Platform Settings & Announcements
+// =============================================================================
+
+model PlatformSetting {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  value       Json
+  category    String   @default("GENERAL")
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  updatedBy User? @relation("PlatformSettingUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([category])
+  @@map("platform_settings")
+}
+
+model PlatformAnnouncement {
+  id             String   @id @default(cuid())
+  title          String
+  message        String
+  audience       String   @default("ALL")
+  targetUserId   String?
+  category       String   @default("GENERAL")
+  deliveredCount Int      @default(0)
+  createdById    String
+  createdAt      DateTime @default(now())
+
+  createdBy User @relation("PlatformAnnouncementCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([audience, createdAt])
+  @@index([createdById, createdAt])
+  @@map("platform_announcements")
 }

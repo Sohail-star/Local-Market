@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
+  Building2,
   CalendarCheck,
+  Car,
   ChevronDown,
   Heart,
   Home,
@@ -560,6 +562,69 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           </button>
+        </div>
+      </div>
+
+      {/* OLX-Inspired Marketplace Vertical Tabs (Buy & Sell · Vehicles · Property · Services) */}
+      <div className="border-t border-[#F3E9D7] bg-[#FFFDF9]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-10 flex items-center justify-between gap-3 overflow-x-auto no-scrollbar">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0" role="navigation" aria-label="Marketplace verticals">
+            <Link
+              to="/buy-sell"
+              className={`px-3 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                location.pathname === '/buy-sell'
+                  ? 'bg-[#593B2A] text-white'
+                  : 'text-[#593B2A] hover:bg-[#FFF2D6]'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-[#F5B82E]" />
+              <span>Buy &amp; Sell</span>
+            </Link>
+
+            <Link
+              to="/categories/vehicles"
+              className={`px-3 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                location.pathname.toLowerCase() === '/categories/vehicles'
+                  ? 'bg-[#593B2A] text-white'
+                  : 'text-[#593B2A] hover:bg-[#FFF2D6]'
+              }`}
+            >
+              <Car className="w-3.5 h-3.5 text-[#C98A09]" />
+              <span>Vehicles</span>
+            </Link>
+
+            <Link
+              to="/categories/property"
+              className={`px-3 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                location.pathname.toLowerCase() === '/categories/property'
+                  ? 'bg-[#593B2A] text-white'
+                  : 'text-[#593B2A] hover:bg-[#FFF2D6]'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5 text-[#C98A09]" />
+              <span>Property</span>
+            </Link>
+
+            <Link
+              to="/services"
+              className={`px-3 py-1 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                location.pathname === '/services'
+                  ? 'bg-[#593B2A] text-white'
+                  : 'text-[#593B2A] hover:bg-[#FFF2D6]'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5 text-[#C98A09]" />
+              <span>Local Services</span>
+            </Link>
+          </div>
+
+          <Link
+            to="/categories"
+            className="hidden md:inline-flex items-center gap-1 text-[11px] font-bold text-[#6F5643] hover:text-[#382619] whitespace-nowrap shrink-0"
+          >
+            <LayoutGrid className="w-3.5 h-3.5 text-[#C98A09]" />
+            <span>Explore All Categories</span>
+          </Link>
         </div>
       </div>
 

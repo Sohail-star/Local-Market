@@ -55,6 +55,7 @@ export const updateUserVerificationSchema = z.object({
 export const updateAbuseReportSchema = z.object({
   status: z.enum(['OPEN', 'INVESTIGATING', 'RESOLVED', 'DISMISSED']),
   resolutionNote: z.string().trim().max(500).optional(),
+  assignedAdminId: z.string().trim().min(5).nullable().optional(),
 });
 
 function requireDb() {
@@ -627,18 +628,44 @@ export async function updateUserVerificationHandler(
 }
 
 export async function listAbuseReportsHandler(
-  _req: AuthenticatedRequest,
+  req: AuthenticatedRequest,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
     const prisma = requireDb();
+    const statusFilter =
+      typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : '';
+    const targetTypeFilter =
+      typeof req.query.targetType === 'string' ? req.query.targetType.trim().toUpperCase() : '';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+
+    const where: Record<string, unknown> = {};
+    if (['OPEN', 'INVESTIGATING', 'RESOLVED', 'DISMISSED'].includes(statusFilter)) {
+      where.status = statusFilter;
+    }
+    if (['PRODUCT', 'SERVICE', 'USER'].includes(targetTypeFilter)) {
+      where.targetType = targetTypeFilter;
+    }
+    if (search) {
+      where.OR = [
+        { reportNumber: { contains: search, mode: 'insensitive' } },
+        { reason: { contains: search, mode: 'insensitive' } },
+        { details: { contains: search, mode: 'insensitive' } },
+        { reporter: { fullName: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
+
     const reports = await prisma.abuseReport.findMany({
+      where,
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      take: 150,
       include: {
         reporter: { select: { id: true, fullName: true, email: true } },
         assignedAdmin: { select: { id: true, fullName: true, email: true } },
+        targetProduct: { select: { id: true, title: true, status: true, moderationStatus: true } },
+        targetService: { select: { id: true, title: true, status: true, moderationStatus: true } },
+        targetUser: { select: { id: true, fullName: true, email: true, accountStatus: true } },
       },
     });
 
@@ -665,15 +692,41 @@ export async function updateAbuseReportHandler(
       throw new AppError(404, 'Abuse report not found.');
     }
 
+    let nextAssigneeId: string | null = existing.assignedAdminId ?? actor.userId;
+    if (body.assignedAdminId !== undefined) {
+      if (body.assignedAdminId === null) {
+        nextAssigneeId = null;
+      } else {
+        const assignee = await prisma.user.findFirst({
+          where: {
+            id: body.assignedAdminId,
+            adminRoleAssignments: { some: { isActive: true, revokedAt: null } },
+          },
+          select: { id: true },
+        });
+        if (!assignee) {
+          throw new AppError(400, 'Assigned staff member must be an active administrator.');
+        }
+        nextAssigneeId = assignee.id;
+      }
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
       const nextReport = await tx.abuseReport.update({
         where: { id: existing.id },
         data: {
           status: body.status as ReportStatus,
           resolutionNote: body.resolutionNote ?? existing.resolutionNote,
-          assignedAdminId: actor.userId,
+          assignedAdminId: nextAssigneeId,
           resolvedAt:
             body.status === 'RESOLVED' || body.status === 'DISMISSED' ? new Date() : null,
+        },
+        include: {
+          reporter: { select: { id: true, fullName: true, email: true } },
+          assignedAdmin: { select: { id: true, fullName: true, email: true } },
+          targetProduct: { select: { id: true, title: true, status: true, moderationStatus: true } },
+          targetService: { select: { id: true, title: true, status: true, moderationStatus: true } },
+          targetUser: { select: { id: true, fullName: true, email: true, accountStatus: true } },
         },
       });
 
@@ -684,8 +737,15 @@ export async function updateAbuseReportHandler(
         targetType: 'AbuseReport',
         targetId: existing.id,
         reason: body.resolutionNote || `Report marked ${body.status}.`,
-        previousState: { status: existing.status },
-        newState: { status: nextReport.status, resolutionNote: nextReport.resolutionNote },
+        previousState: {
+          status: existing.status,
+          assignedAdminId: existing.assignedAdminId,
+        },
+        newState: {
+          status: nextReport.status,
+          assignedAdminId: nextReport.assignedAdminId,
+          resolutionNote: nextReport.resolutionNote,
+        },
         meta,
       });
 
@@ -699,15 +759,45 @@ export async function updateAbuseReportHandler(
 }
 
 export async function listAdminAuditLogsHandler(
-  _req: AuthenticatedRequest,
+  req: AuthenticatedRequest,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
     const prisma = requireDb();
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const targetType = typeof req.query.targetType === 'string' ? req.query.targetType.trim() : '';
+    const actorRole =
+      typeof req.query.actorRole === 'string' ? req.query.actorRole.trim().toUpperCase() : '';
+    const limit = Math.min(Math.max(Number(req.query.limit ?? 150) || 150, 20), 300);
+
+    const where: Record<string, unknown> = {};
+    if (targetType && targetType !== 'ALL') {
+      where.targetType = targetType;
+    }
+    if (
+      actorRole &&
+      ['SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT', 'SUPPORT_ADMIN', 'CATALOG_ADMIN'].includes(
+        actorRole
+      )
+    ) {
+      where.actorRoleCode = actorRole as AdminRoleCode;
+    }
+    if (search) {
+      where.OR = [
+        { action: { contains: search, mode: 'insensitive' } },
+        { targetType: { contains: search, mode: 'insensitive' } },
+        { targetId: { contains: search, mode: 'insensitive' } },
+        { reason: { contains: search, mode: 'insensitive' } },
+        { actor: { fullName: { contains: search, mode: 'insensitive' } } },
+        { actor: { email: { contains: search, mode: 'insensitive' } } },
+      ];
+    }
+
     const logs = await prisma.adminAuditLog.findMany({
+      where,
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      take: limit,
       include: {
         actor: {
           select: {

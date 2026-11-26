@@ -9,6 +9,7 @@ import {
   SellerListingModal,
   SupportModal,
 } from '../components/MarketplaceModals';
+import { MobileBottomNav } from '../components/MobileBottomNav';
 import { Navbar } from '../components/Navbar';
 import { Footer } from '../components/SecondaryViews';
 import { ServiceBookingModal } from '../components/ServiceBookingModal';
@@ -57,10 +58,10 @@ interface MainLayoutProps {
   onConfirmBooking: (booking: ServiceBooking) => void;
   sellerModalOpen: boolean;
   onCloseSellerModal: () => void;
-  onCreateProduct: (p: Product) => void;
+  onCreateProduct: (p: Product) => Promise<void> | void;
   providerModalOpen: boolean;
   onCloseProviderModal: () => void;
-  onCreateService: (s: ServiceItem) => void;
+  onCreateService: (s: ServiceItem) => Promise<void> | void;
   supportMode: 'help' | 'contact' | null;
   onCloseSupport: () => void;
   toastMessage: string | null;
@@ -116,7 +117,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
   const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FFF9ED] text-[#382619]">
+    <div className="min-h-screen flex flex-col bg-[#FFF9ED] text-[#382619] pb-16 lg:pb-0">
       <TopUtilityBar
         selectedCity={selectedCity}
         onSelectCity={onSelectCity}
@@ -174,6 +175,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
         open={sellerModalOpen}
         onClose={onCloseSellerModal}
         defaultCity={selectedCity}
+        user={user}
+        onOpenAuth={() => {
+          onCloseSellerModal();
+          onOpenAuth('login');
+        }}
         onCreateProduct={onCreateProduct}
       />
 
@@ -181,6 +187,11 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
         open={providerModalOpen}
         onClose={onCloseProviderModal}
         defaultCity={selectedCity}
+        user={user}
+        onOpenAuth={() => {
+          onCloseProviderModal();
+          onOpenAuth('login');
+        }}
         onCreateService={onCreateService}
       />
 
@@ -204,7 +215,7 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 bg-[#382619] text-white px-4 py-3 rounded-xl shadow-xl border border-[#F5B82E]/40 flex items-center gap-2.5 text-xs font-semibold max-w-sm"
+          className="fixed bottom-20 lg:bottom-5 right-4 lg:right-5 z-50 bg-[#382619] text-white px-4 py-3 rounded-xl shadow-xl border border-[#F5B82E]/40 flex items-center gap-2.5 text-xs font-semibold max-w-sm"
         >
           <CheckCircle2 className="w-4 h-4 text-[#F5B82E] shrink-0" />
           <span>{toastMessage}</span>
@@ -218,6 +229,13 @@ export const MainLayout: React.FC<MainLayoutProps> = ({
           </button>
         </div>
       )}
+
+      <MobileBottomNav
+        user={user}
+        unreadMessagesCount={unreadMessagesCount}
+        onOpenSellerModal={onOpenSellerModal}
+        onOpenProviderModal={onOpenProviderModal}
+      />
     </div>
   );
 };

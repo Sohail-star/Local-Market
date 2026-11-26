@@ -58,21 +58,6 @@ export async function apiLoginUser(identifier: string, password: string): Promis
   return body.data.user;
 }
 
-export async function apiLoginDemoUser(): Promise<UserAccount> {
-  const res = await fetch('/api/auth/demo', {
-    method: 'POST',
-    credentials: 'include',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({}),
-  });
-  const body = await parseJsonSafe<{ user: UserAccount }>(res);
-  if (!res.ok || !body.success || !body.data?.user) {
-    throw new Error(body.message || 'Demo sign-in failed.');
-  }
-  return body.data.user;
-}
-
 export async function apiFetchCurrentUser(): Promise<UserAccount | null> {
   const res = await fetch('/api/auth/me', {
     method: 'GET',
@@ -104,4 +89,21 @@ export async function apiLogoutUser(): Promise<void> {
     credentials: 'include',
     cache: 'no-store',
   }).catch(() => undefined);
+}
+
+export async function apiUpdateUserCapabilities(
+  capabilities: Partial<UserCapabilities>
+): Promise<UserAccount> {
+  const res = await fetch('/api/auth/capabilities', {
+    method: 'PATCH',
+    credentials: 'include',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(capabilities),
+  });
+  const body = await parseJsonSafe<{ user: UserAccount }>(res);
+  if (!res.ok || !body.success || !body.data?.user) {
+    throw new Error(body.message || 'Failed to update account capabilities.');
+  }
+  return body.data.user;
 }

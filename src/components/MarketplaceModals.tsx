@@ -33,13 +33,17 @@ interface SellerListingModalProps {
   open: boolean;
   onClose: () => void;
   defaultCity: CityName;
-  onCreateProduct: (product: Product) => void;
+  user?: UserAccount | null;
+  onOpenAuth?: () => void;
+  onCreateProduct: (product: Product) => Promise<void> | void;
 }
 
 export const SellerListingModal: React.FC<SellerListingModalProps> = ({
   open,
   onClose,
   defaultCity,
+  user,
+  onOpenAuth,
   onCreateProduct,
 }) => {
   const [title, setTitle] = useState('');
@@ -55,6 +59,7 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
   const [description, setDescription] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   if (!open) return null;
 
@@ -82,8 +87,14 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
     e.target.value = '';
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    if (!user) {
+      setFormError('Please sign in to publish and save your product listing.');
+      return;
+    }
+
     const numericPrice = Number(price);
     const numericStock = Number(stock);
 
@@ -121,9 +132,9 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
       city,
       area: selectedArea,
       sellerName: sellerName.trim(),
-      sellerMemberSince: '2026',
+      sellerMemberSince: user.memberSince || '2026',
       sellerVerified: true,
-      sellerPhone: '+92 300 0000000',
+      sellerPhone: user.phone || '+92 300 0000000',
       description:
         description.trim() ||
         'Fresh local listing posted on LocalMarket with Cash on Delivery and local pickup.',
@@ -132,16 +143,29 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
       galleryImages: images,
       stock: Math.max(1, Math.floor(numericStock)),
       deliveryEstimate: `Same-day local pickup in ${city}`,
+      ownerId: user.id,
+      status: 'Active',
     };
-    onCreateProduct(newProduct);
-    setTitle('');
-    setPrice('');
-    setStock('');
-    setSellerName('');
-    setDescription('');
-    setImages([]);
+
+    setSubmitting(true);
     setFormError(null);
-    onClose();
+    try {
+      await onCreateProduct(newProduct);
+      setTitle('');
+      setPrice('');
+      setStock('');
+      setSellerName('');
+      setDescription('');
+      setImages([]);
+      setFormError(null);
+      onClose();
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to publish product listing. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -172,6 +196,26 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="p-5 space-y-3.5">
+          {!user && (
+            <div className="rounded-xl bg-[#FFF9ED] border border-[#EADBC2] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[#593B2A]">
+                Sign in so your product listing is saved permanently to your account.
+              </p>
+              {onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAuth();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#593B2A] text-white text-xs font-bold cursor-pointer"
+                >
+                  Sign In
+                </button>
+              )}
+            </div>
+          )}
+
           {formError && (
             <p className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-[#B42318]">
               {formError}
@@ -381,9 +425,10 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-lg bg-[#593B2A] hover:bg-[#3B2518] text-white text-sm font-bold cursor-pointer"
+              disabled={submitting || !user}
+              className="px-5 py-2 rounded-lg bg-[#593B2A] hover:bg-[#3B2518] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
             >
-              Publish Listing
+              {submitting ? 'Publishing...' : 'Publish Listing'}
             </button>
           </div>
         </form>
@@ -399,7 +444,9 @@ interface ProviderListingModalProps {
   open: boolean;
   onClose: () => void;
   defaultCity: CityName;
-  onCreateService: (service: ServiceItem) => void;
+  user?: UserAccount | null;
+  onOpenAuth?: () => void;
+  onCreateService: (service: ServiceItem) => Promise<void> | void;
 }
 
 const GROUP_FOR_KEY: Record<string, { label: ServiceCategoryLabel; group: ServiceGroupName }> = {
@@ -417,6 +464,8 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
   open,
   onClose,
   defaultCity,
+  user,
+  onOpenAuth,
   onCreateService,
 }) => {
   const [title, setTitle] = useState('');
@@ -430,6 +479,7 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
   const [description, setDescription] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   if (!open) return null;
 
@@ -458,8 +508,14 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
     e.target.value = '';
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    if (!user) {
+      setFormError('Please sign in to publish and save your service listing.');
+      return;
+    }
+
     const numericPrice = Number(startingPrice);
     if (!title.trim()) {
       setFormError('Service title is required.');
@@ -496,7 +552,7 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
       providerName: providerName.trim(),
       providerVerified: true,
       experienceYears: 1,
-      phone: '+92 300 0000000',
+      phone: user.phone || '+92 300 0000000',
       responseTime: 'Responds promptly',
       description:
         description.trim() || 'Experienced, background-verified local technician ready to serve.',
@@ -504,15 +560,28 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
       sampleReviews: [],
       image: images[0],
       galleryImages: images,
+      ownerId: user.id,
+      status: 'Active',
     };
-    onCreateService(newService);
-    setTitle('');
-    setStartingPrice('');
-    setProviderName('');
-    setDescription('');
-    setImages([]);
+
+    setSubmitting(true);
     setFormError(null);
-    onClose();
+    try {
+      await onCreateService(newService);
+      setTitle('');
+      setStartingPrice('');
+      setProviderName('');
+      setDescription('');
+      setImages([]);
+      setFormError(null);
+      onClose();
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : 'Unable to publish service listing. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -543,6 +612,26 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} noValidate className="p-5 space-y-3.5">
+          {!user && (
+            <div className="rounded-xl bg-[#FFF9ED] border border-[#EADBC2] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[#593B2A]">
+                Sign in so your service listing is saved permanently to your account.
+              </p>
+              {onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAuth();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#593B2A] text-white text-xs font-bold cursor-pointer"
+                >
+                  Sign In
+                </button>
+              )}
+            </div>
+          )}
+
           {formError && (
             <p className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-[#B42318]">
               {formError}
@@ -732,9 +821,10 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-lg bg-[#593B2A] hover:bg-[#3B2518] text-white text-sm font-bold cursor-pointer"
+              disabled={submitting || !user}
+              className="px-5 py-2 rounded-lg bg-[#593B2A] hover:bg-[#3B2518] disabled:opacity-60 text-white text-sm font-bold cursor-pointer"
             >
-              Join as Provider
+              {submitting ? 'Publishing...' : 'Join as Provider'}
             </button>
           </div>
         </form>
@@ -846,7 +936,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Hamza Afridi"
+                placeholder="Enter your full name"
                 className="w-full rounded-lg border border-[#D8C5A5] px-3 py-2 text-sm focus:outline-none"
               />
             </div>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownUp,
   ChevronDown,
@@ -11,12 +11,15 @@ import {
 } from 'lucide-react';
 import { LocationSelector } from '../components/LocationSelector';
 import { ProductCard } from '../components/ProductCard';
+import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { PRODUCT_CATEGORY_GROUP } from '../data/categories';
 import { ProvinceName, getProvinceForCity } from '../data/locations';
 import { CityName, Product, ProductCategoryName } from '../types/marketplace';
 
 interface BuySellPageProps {
   products: Product[];
+  loadingProducts?: boolean;
+  onRefreshProducts?: () => Promise<void> | void;
   selectedCity: CityName;
   onSelectCity: (city: CityName) => void;
   favoriteIds: string[];
@@ -32,6 +35,8 @@ const PAGE_SIZE = 8;
 
 export const BuySellPage: React.FC<BuySellPageProps> = ({
   products,
+  loadingProducts = false,
+  onRefreshProducts,
   selectedCity,
   onSelectCity,
   favoriteIds,
@@ -53,6 +58,10 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
+
+  useEffect(() => {
+    void onRefreshProducts?.();
+  }, [onRefreshProducts]);
 
   const triggerFilterPulse = () => {
     setIsUpdating(true);
@@ -303,6 +312,12 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
 
   return (
     <div className="space-y-5">
+      <SponsoredAdSlot
+        placement="MARKETPLACE_LISTING_SECTION"
+        targetCategory={selectedCategory === 'All' ? undefined : selectedCategory}
+        maxAds={1}
+      />
+
       {/* Page Header + Search Bar */}
       <section className="bg-white rounded-2xl border border-[#EADBC2] p-5 sm:p-6 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -400,7 +415,7 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
             )}
           </div>
 
-          {isUpdating ? (
+          {isUpdating || (loadingProducts && products.length === 0) ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
               {Array.from({ length: 6 }).map((_, i) => (
                 <div
@@ -408,6 +423,25 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
                   className="h-80 rounded-xl bg-white border border-[#EADBC2] animate-pulse"
                 />
               ))}
+            </div>
+          ) : products.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-dashed border-[#D8C5A5] p-10 text-center">
+              <Package className="w-10 h-10 text-[#B89B78] mx-auto mb-2.5" />
+              <h2 className="font-display text-lg font-bold text-[#382619]">
+                No products listed yet — Be the first to post an ad!
+              </h2>
+              <p className="text-xs text-[#6F5643] mt-1 max-w-md mx-auto">
+                There are no active product listings right now. Post your item to reach local
+                buyers across Pakistan.
+              </p>
+              <button
+                type="button"
+                onClick={onOpenSellerModal}
+                className="mt-4 px-5 py-2.5 rounded-xl bg-[#F5B82E] hover:bg-[#E5A71D] text-[#382619] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>Post a Product</span>
+              </button>
             </div>
           ) : displayedProducts.length === 0 ? (
             <div className="bg-white rounded-2xl border border-dashed border-[#D8C5A5] p-10 text-center">

@@ -103,6 +103,70 @@ export async function ensureDatabaseMigratedAndSeeded(): Promise<void> {
       });
     }
 
+    // Non-destructively ensure advertisement & control-panel permissions are present on core AdminRole definitions
+    const requiredPermissionsByRole: Record<string, string[]> = {
+      SUPER_ADMIN: [
+        'admin:ads:read',
+        'admin:ads:create',
+        'admin:ads:update',
+        'admin:ads:approve',
+        'admin:ads:delete',
+        'admin:ads:analytics',
+        'admin:ads:upload',
+        'admin:analytics:read',
+        'admin:orders:manage',
+        'admin:bookings:manage',
+        'admin:providers:manage',
+        'admin:announcements:send',
+        'admin:settings:manage',
+        'admin:categories:delete',
+      ],
+      ADMIN: [
+        'admin:ads:read',
+        'admin:ads:create',
+        'admin:ads:update',
+        'admin:ads:approve',
+        'admin:ads:delete',
+        'admin:ads:analytics',
+        'admin:ads:upload',
+        'admin:analytics:read',
+        'admin:orders:manage',
+        'admin:bookings:manage',
+        'admin:providers:manage',
+        'admin:announcements:send',
+        'admin:categories:delete',
+      ],
+      MODERATOR: [
+        'admin:ads:read',
+        'admin:ads:moderate',
+        'admin:ads:analytics',
+        'admin:analytics:read',
+        'admin:providers:read',
+      ],
+      SUPPORT: [
+        'admin:ads:read',
+        'admin:ads:analytics',
+        'admin:orders:read',
+        'admin:bookings:read',
+        'admin:providers:read',
+      ],
+    };
+
+    const existingCoreRoles = await client.adminRole.findMany({
+      where: { code: { in: ['SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT'] } },
+    });
+
+    for (const role of existingCoreRoles) {
+      const additions = requiredPermissionsByRole[role.code] ?? [];
+      const missing = additions.filter((perm) => !role.permissions.includes(perm));
+      if (missing.length > 0) {
+        await client.adminRole.update({
+          where: { id: role.id },
+          data: { permissions: [...role.permissions, ...missing] },
+        });
+      }
+    }
+
     await provisionInitialSuperAdminFromEnv();
   } catch (err) {
     const message = err instanceof Error ? redactSecrets(err.message) : 'Unknown bootstrap error.';

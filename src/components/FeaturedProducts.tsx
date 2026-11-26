@@ -1,11 +1,13 @@
 import React from 'react';
-import { ArrowRight, Package, RotateCcw, Star } from 'lucide-react';
+import { ArrowRight, Package, PlusCircle, RotateCcw, Star } from 'lucide-react';
 import { Product } from '../types/marketplace';
 import { ProductCard } from './ProductCard';
 
 interface FeaturedProductsProps {
   products: Product[];
   totalCount: number;
+  totalDatabaseProductsCount?: number;
+  loading?: boolean;
   showAll: boolean;
   onToggleShowAll: () => void;
   favoriteIds: string[];
@@ -13,11 +15,14 @@ interface FeaturedProductsProps {
   onAddToCart: (product: Product) => void;
   hasActiveFilters: boolean;
   onResetFilters: () => void;
+  onOpenSellerModal?: () => void;
 }
 
 export const FeaturedProducts: React.FC<FeaturedProductsProps> = ({
   products,
   totalCount,
+  totalDatabaseProductsCount,
+  loading = false,
   showAll,
   onToggleShowAll,
   favoriteIds,
@@ -25,8 +30,10 @@ export const FeaturedProducts: React.FC<FeaturedProductsProps> = ({
   onAddToCart,
   hasActiveFilters,
   onResetFilters,
+  onOpenSellerModal,
 }) => {
   const displayedProducts = showAll ? products : products.slice(0, 4);
+  const databaseHasNoProducts = (totalDatabaseProductsCount ?? totalCount) === 0;
 
   return (
     <section
@@ -47,7 +54,7 @@ export const FeaturedProducts: React.FC<FeaturedProductsProps> = ({
         </div>
 
         <div className="flex items-center gap-3">
-          {hasActiveFilters && (
+          {hasActiveFilters && !databaseHasNoProducts && (
             <button
               type="button"
               onClick={onResetFilters}
@@ -70,7 +77,37 @@ export const FeaturedProducts: React.FC<FeaturedProductsProps> = ({
         </div>
       </div>
 
-      {displayedProducts.length === 0 ? (
+      {loading && databaseHasNoProducts ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-72 rounded-xl bg-[#FFF9ED] border border-[#EADBC2] animate-pulse"
+            />
+          ))}
+        </div>
+      ) : databaseHasNoProducts ? (
+        <div className="rounded-xl border border-dashed border-[#DFC9A6] bg-[#FFF9ED] py-10 px-4 text-center">
+          <Package className="w-10 h-10 text-[#B89B78] mx-auto mb-2.5" />
+          <p className="font-display text-base font-bold text-[#382619]">
+            No products listed yet — Be the first to post an ad!
+          </p>
+          <p className="text-xs text-[#6F5643] mt-1 max-w-md mx-auto">
+            All marketplace listings come directly from verified local sellers. Publish your item
+            today to appear here immediately.
+          </p>
+          {onOpenSellerModal && (
+            <button
+              type="button"
+              onClick={onOpenSellerModal}
+              className="mt-4 px-5 py-2.5 rounded-xl bg-[#F5B82E] hover:bg-[#E5A71D] text-[#382619] text-xs font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Post a Product</span>
+            </button>
+          )}
+        </div>
+      ) : displayedProducts.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[#DFC9A6] bg-[#FFF9ED] py-10 px-4 text-center">
           <Package className="w-9 h-9 text-[#B89B78] mx-auto mb-2" />
           <p className="text-sm font-bold text-[#382619]">No matching products found</p>

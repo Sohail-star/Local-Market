@@ -110,8 +110,8 @@ export const CategoriesPage: React.FC = () => {
                       {cat.description}
                     </p>
                   </div>
-                  <p className="mt-3 text-[11px] font-semibold text-[#593B2A] tabular-nums">
-                    {cat.sampleCount} demo listings
+                  <p className="mt-3 text-[11px] font-semibold text-[#593B2A]">
+                    Explore listings →
                   </p>
                 </button>
               ))}
