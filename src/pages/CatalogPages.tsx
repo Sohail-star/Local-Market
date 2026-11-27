@@ -6,9 +6,10 @@ import { ProductCard } from '../components/ProductCard';
 import { ServiceCard } from '../components/ServiceCard';
 import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { ALL_CATEGORY_GROUPS, PRODUCT_CATEGORY_GROUP } from '../data/categories';
-import { ProvinceName } from '../data/locations';
+import { ProvinceName, getProvinceForCity } from '../data/locations';
 import { ALL_SERVICE_CATEGORIES } from '../data/marketplaceData';
-import { CityName, Product, ServiceAvailability, ServiceItem } from '../types/marketplace';
+import { deriveVisitorAudiences } from '../services/advertisementApi';
+import { CityName, Product, ServiceAvailability, ServiceItem, UserAccount } from '../types/marketplace';
 
 interface SearchResultsPageProps {
   products: Product[];
@@ -19,6 +20,7 @@ interface SearchResultsPageProps {
   onToggleFavoriteService: (id: string) => void;
   onAddToCart: (p: Product) => void;
   onContactService: (s: ServiceItem) => void;
+  user?: UserAccount | null;
 }
 
 export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
@@ -30,6 +32,7 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
   onToggleFavoriteService,
   onAddToCart,
   onContactService,
+  user,
 }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get('q') ?? '';
@@ -319,6 +322,16 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
         </div>
       </div>
 
+      <SponsoredAdSlot
+        placement="SEARCH_RESULTS_PAGE"
+        city={city}
+        province={province}
+        targetCategory={categoryFilter === 'All' ? undefined : categoryFilter}
+        audience={deriveVisitorAudiences(user)}
+        variant="compact"
+        maxAds={1}
+      />
+
       {totalMatches === 0 ? (
         <div className="bg-white rounded-2xl border border-dashed border-[#D8C5A5] p-10 text-center">
           <Users className="w-10 h-10 text-[#B89B78] mx-auto mb-2.5" />
@@ -326,7 +339,7 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
             No search results found
           </h2>
           <p className="text-xs text-[#6F5643] mt-1">
-            Try another keyword or clear your location and attribute filters to view all demo
+            Try another keyword or clear your location and attribute filters to view all active
             listings.
           </p>
           <button
@@ -391,6 +404,8 @@ interface CategorySlugPageProps {
   onToggleFavoriteService: (id: string) => void;
   onAddToCart: (p: Product) => void;
   onContactService: (s: ServiceItem) => void;
+  selectedCity?: CityName;
+  user?: UserAccount | null;
 }
 
 export const CategorySlugPage: React.FC<CategorySlugPageProps> = ({
@@ -402,17 +417,20 @@ export const CategorySlugPage: React.FC<CategorySlugPageProps> = ({
   onToggleFavoriteService,
   onAddToCart,
   onContactService,
+  selectedCity,
+  user,
 }) => {
   const { slug = '' } = useParams<{ slug: string }>();
   const decoded = decodeURIComponent(slug).toLowerCase();
 
-  const categoryMeta = useMemo(() => {
+  const categoryMatch = useMemo(() => {
     for (const grp of ALL_CATEGORY_GROUPS) {
       const found = grp.items.find((i) => i.slug.toLowerCase() === decoded);
-      if (found) return found;
+      if (found) return { item: found, groupType: grp.type };
     }
     return null;
   }, [decoded]);
+  const categoryMeta = categoryMatch?.item ?? null;
 
   const title = categoryMeta ? categoryMeta.name : decodeURIComponent(slug);
 
@@ -460,7 +478,16 @@ export const CategorySlugPage: React.FC<CategorySlugPageProps> = ({
         </div>
       </section>
 
-      <SponsoredAdSlot placement="CATEGORY_PAGE" targetCategory={title} maxAds={1} />
+      <SponsoredAdSlot
+        placement="CATEGORY_PAGE"
+        targetCategory={title}
+        productCategory={categoryMatch?.groupType === 'product' ? title : undefined}
+        serviceCategory={categoryMatch?.groupType === 'service' ? title : undefined}
+        city={selectedCity}
+        province={selectedCity ? getProvinceForCity(selectedCity) : undefined}
+        audience={deriveVisitorAudiences(user)}
+        maxAds={1}
+      />
 
       {matchedProducts.length === 0 && matchedServices.length === 0 ? (
         <div className="bg-white rounded-2xl border border-dashed border-[#D8C5A5] p-10 text-center">

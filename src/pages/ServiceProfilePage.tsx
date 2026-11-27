@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { EnquiryModal, EnquiryTarget, SubmittedEnquiryPayload } from '../components/EnquiryModals';
 import { SmartImage } from '../components/SmartImage';
+import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
+import { deriveVisitorAudiences } from '../services/advertisementApi';
 import { startOrFindConversation } from '../services/chatApi';
 import { apiFetchServiceById } from '../services/marketplaceApi';
 import { ServiceItem, UserAccount } from '../types/marketplace';
@@ -360,6 +362,18 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Sponsored Advertisement Placement on Service Details Page */}
+      <SponsoredAdSlot
+        placement="SERVICE_DETAILS_PAGE"
+        city={service.city}
+        province={service.province}
+        targetCategory={service.categoryName}
+        serviceCategory={service.categoryName}
+        audience={deriveVisitorAudiences(user)}
+        variant="compact"
+        maxAds={1}
+      />
 
       {/* Customer Ratings & Reviews Section */}
       <section className="bg-white rounded-2xl border border-[#EADBC2] p-5 sm:p-6 shadow-xs space-y-4">

@@ -11,7 +11,9 @@ import { PromoBanners } from '../components/PromoBanners';
 import { SidebarTrustPanel } from '../components/SidebarTrustPanel';
 import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { TrustStatsBar } from '../components/TrustStatsBar';
-import { CategoryFilterId, CityName, Product, ServiceItem } from '../types/marketplace';
+import { getProvinceForCity } from '../data/locations';
+import { deriveVisitorAudiences } from '../services/advertisementApi';
+import { CategoryFilterId, CityName, Product, ServiceItem, UserAccount } from '../types/marketplace';
 
 interface HomePageProps {
   products: Product[];
@@ -35,6 +37,7 @@ interface HomePageProps {
   onOpenProviderModal: () => void;
   onOpenContactSupport: () => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
+  user?: UserAccount | null;
 }
 
 type HomeVerticalTab = 'all' | 'buy-sell' | 'vehicles' | 'property' | 'services';
@@ -61,6 +64,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onOpenProviderModal,
   onOpenContactSupport,
   searchInputRef,
+  user,
 }) => {
   const navigate = useNavigate();
   const [activeCategory, setActiveCategory] = useState<CategoryFilterId>('all');
@@ -68,6 +72,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   const [showAllProducts, setShowAllProducts] = useState(false);
   const [showAllServices, setShowAllServices] = useState(false);
   const contentAnchorRef = useRef<HTMLDivElement | null>(null);
+  const visitorProvince = getProvinceForCity(selectedCity);
+  const visitorAudience = deriveVisitorAudiences(user);
 
   useEffect(() => {
     void onRefreshProducts?.();
@@ -207,6 +213,9 @@ export const HomePage: React.FC<HomePageProps> = ({
 
       {/* Dynamic Database-Driven Promotional Banner Carousel directly below Search */}
       <AdCarousel
+        city={selectedCity}
+        province={visitorProvince}
+        audience={visitorAudience}
         onOpenSellerModal={onOpenSellerModal}
         onOpenProviderModal={onOpenProviderModal}
       />
@@ -286,8 +295,14 @@ export const HomePage: React.FC<HomePageProps> = ({
               />
             )}
 
-          {/* Sponsored Advertisement Placement Between Listings */}
-          <SponsoredAdSlot placement="HOMEPAGE_PROMO_SECTION" maxAds={1} />
+          {/* Homepage Promotional Section Sponsored Placement */}
+          <SponsoredAdSlot
+            placement="HOMEPAGE_PROMO_SECTION"
+            city={selectedCity}
+            province={visitorProvince}
+            audience={visitorAudience}
+            maxAds={1}
+          />
 
           {/* Featured Vehicles Spotlight (Real DB listings only) */}
           {activeVertical === 'all' && featuredVehicles.length > 0 && (
@@ -352,6 +367,16 @@ export const HomePage: React.FC<HomePageProps> = ({
               </div>
             </section>
           )}
+
+          {/* Sponsored Advertisement Between Product & Service Sections */}
+          <SponsoredAdSlot
+            placement="HOMEPAGE_BETWEEN_PRODUCTS"
+            city={selectedCity}
+            province={visitorProvince}
+            audience={visitorAudience}
+            variant="compact"
+            maxAds={1}
+          />
 
           {activeCategory !== 'products' &&
             activeVertical !== 'buy-sell' &&

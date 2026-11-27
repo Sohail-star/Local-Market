@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { SubmittedEnquiryPayload } from './components/EnquiryModals';
 import { AboutSection, BlogSection } from './components/SecondaryViews';
 import {
@@ -25,6 +25,7 @@ import { ServiceProfilePage } from './pages/ServiceProfilePage';
 import { ServicesPage } from './pages/ServicesPage';
 import { SignupPage } from './pages/SignupPage';
 import {
+  USER_SESSION_EXPIRED_EVENT,
   apiFetchCurrentUser,
   apiLogoutUser,
   apiUpdateUserCapabilities,
@@ -134,12 +135,15 @@ function saveSessionProfile(account: UserAccount | null, rememberMe: boolean) {
 
 function AppRoutes() {
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [selectedCity, setSelectedCity] = useState<CityName>('Peshawar');
   const [selectedArea, setSelectedArea] = useState<string>('All Areas');
   const [searchQuery, setSearchQuery] = useState('');
 
   const [user, setUser] = useState<UserAccount | null>(() => loadStoredSession());
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const authRevisionRef = useRef<number>(0);
   const [rememberSession, setRememberSession] = useState<boolean>(() => {
     try {
       return Boolean(window.localStorage.getItem(SESSION_USER_KEY));
@@ -232,20 +236,56 @@ function AppRoutes() {
 
   useEffect(() => {
     let active = true;
-    void apiFetchCurrentUser().then((serverUser) => {
-      if (!active) return;
-      if (serverUser) {
-        setUser(serverUser);
-        saveSessionProfile(serverUser, true);
-      } else {
-        setUser(null);
-        saveSessionProfile(null, false);
-      }
-    });
+    const initialRevision = authRevisionRef.current;
+    void apiFetchCurrentUser()
+      .then((serverUser) => {
+        if (!active || authRevisionRef.current !== initialRevision) return;
+        if (serverUser) {
+          setUser(serverUser);
+          saveSessionProfile(serverUser, rememberSession);
+        } else {
+          setUser(null);
+          saveSessionProfile(null, false);
+        }
+      })
+      .finally(() => {
+        if (active && authRevisionRef.current === initialRevision) {
+          setAuthChecked(true);
+        }
+      });
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      authRevisionRef.current += 1;
+      setAuthChecked(true);
+      setUser(null);
+      setDbSellerProducts([]);
+      setDbProviderServices([]);
+      setUnreadMessagesCount(0);
+      setSellerModalOpen(false);
+      setProviderModalOpen(false);
+      saveSessionProfile(null, false);
+
+      const currentPath = `${location.pathname}${location.search}`;
+      if (
+        !location.pathname.startsWith('/login') &&
+        !location.pathname.startsWith('/signup') &&
+        !location.pathname.startsWith('/admin')
+      ) {
+        setToastMessage('Please sign in to your LocalMarket account to continue.');
+        navigate(`/login?redirect=${encodeURIComponent(currentPath)}`, { replace: true });
+      }
+    };
+
+    window.addEventListener(USER_SESSION_EXPIRED_EVENT, handleSessionExpired);
+    return () => {
+      window.removeEventListener(USER_SESSION_EXPIRED_EVENT, handleSessionExpired);
+    };
+  }, [location.pathname, location.search, navigate]);
 
   useEffect(() => {
     if (!user) {
@@ -311,6 +351,8 @@ function AppRoutes() {
   };
 
   const handleAuthenticate = (account: UserAccount, rememberMe = true) => {
+    authRevisionRef.current += 1;
+    setAuthChecked(true);
     setUser(account);
     setRememberSession(rememberMe);
     saveSessionProfile(account, rememberMe);
@@ -320,6 +362,8 @@ function AppRoutes() {
   };
 
   const handleLogout = () => {
+    authRevisionRef.current += 1;
+    setAuthChecked(true);
     void apiLogoutUser().finally(() => {
       void refreshPublicMarketplace();
     });
@@ -327,9 +371,37 @@ function AppRoutes() {
     setDbSellerProducts([]);
     setDbProviderServices([]);
     setUnreadMessagesCount(0);
+    setSellerModalOpen(false);
+    setProviderModalOpen(false);
     saveSessionProfile(null, false);
     showToast('Signed out of LocalMarket');
     navigate('/');
+  };
+
+  const handleOpenSellerModal = () => {
+    if (!user) {
+      if (!authChecked) {
+        showToast('Checking your LocalMarket session...');
+        return;
+      }
+      showToast('Please sign in to list a product.');
+      navigate(`/login?redirect=${encodeURIComponent('/dashboard/seller?action=add')}`);
+      return;
+    }
+    setSellerModalOpen(true);
+  };
+
+  const handleOpenProviderModal = () => {
+    if (!user) {
+      if (!authChecked) {
+        showToast('Checking your LocalMarket session...');
+        return;
+      }
+      showToast('Please sign in to register a service.');
+      navigate(`/login?redirect=${encodeURIComponent('/dashboard/provider')}`);
+      return;
+    }
+    setProviderModalOpen(true);
   };
 
   const handleUpdateProfile = (updated: UserAccount) => {
@@ -801,8 +873,8 @@ function AppRoutes() {
               setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
             }
             onOpenSupport={(mode) => setSupportMode(mode)}
-            onOpenProviderModal={() => setProviderModalOpen(true)}
-            onOpenSellerModal={() => setSellerModalOpen(true)}
+            onOpenProviderModal={handleOpenProviderModal}
+            onOpenSellerModal={handleOpenSellerModal}
             onFocusSearch={handleFocusSearch}
             cart={cart}
             cartOpen={cartOpen}
@@ -867,10 +939,11 @@ function AppRoutes() {
               onToggleFavoriteService={handleToggleFavoriteService}
               onAddToCart={(p) => handleAddToCart(p, 1)}
               onContactService={(s) => setContactService(s)}
-              onOpenSellerModal={() => setSellerModalOpen(true)}
-              onOpenProviderModal={() => setProviderModalOpen(true)}
+              onOpenSellerModal={handleOpenSellerModal}
+              onOpenProviderModal={handleOpenProviderModal}
               onOpenContactSupport={() => setSupportMode('contact')}
               searchInputRef={searchInputRef}
+              user={user}
             />
           }
         />
@@ -901,6 +974,7 @@ function AppRoutes() {
           element={
             <DashboardLayout
               user={user}
+              authChecked={authChecked}
               unreadNotificationsCount={unreadNotifsCount}
               pendingBookingsCount={pendingBookingsCount}
               onLogout={handleLogout}
@@ -1049,7 +1123,8 @@ function AppRoutes() {
               favoriteIds={favoriteIds}
               onToggleFavorite={handleToggleFavorite}
               onAddToCart={(p) => handleAddToCart(p, 1)}
-              onOpenSellerModal={() => setSellerModalOpen(true)}
+              onOpenSellerModal={handleOpenSellerModal}
+              user={user}
             />
           }
         />
@@ -1066,12 +1141,16 @@ function AppRoutes() {
               favoriteServiceIds={favoriteServiceIds}
               onToggleFavoriteService={handleToggleFavoriteService}
               onContactService={(s) => setContactService(s)}
-              onOpenProviderModal={() => setProviderModalOpen(true)}
+              onOpenProviderModal={handleOpenProviderModal}
+              user={user}
             />
           }
         />
 
-        <Route path="/categories" element={<CategoriesPage />} />
+        <Route
+          path="/categories"
+          element={<CategoriesPage selectedCity={selectedCity} user={user} />}
+        />
 
         <Route
           path="/categories/:slug"
@@ -1085,6 +1164,8 @@ function AppRoutes() {
               onToggleFavoriteService={handleToggleFavoriteService}
               onAddToCart={(p) => handleAddToCart(p, 1)}
               onContactService={(s) => setContactService(s)}
+              selectedCity={selectedCity}
+              user={user}
             />
           }
         />
@@ -1101,6 +1182,7 @@ function AppRoutes() {
               onToggleFavoriteService={handleToggleFavoriteService}
               onAddToCart={(p) => handleAddToCart(p, 1)}
               onContactService={(s) => setContactService(s)}
+              user={user}
             />
           }
         />

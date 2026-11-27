@@ -1,18 +1,16 @@
 import React, { useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom';
 import {
   Bell,
   CalendarCheck,
   ChevronRight,
   LayoutDashboard,
-  Lock,
-  LogIn,
+  Loader2,
   LogOut,
   Menu,
   ShoppingBag,
   Store,
   UserCog,
-  UserPlus,
   Wrench,
   X,
 } from 'lucide-react';
@@ -21,6 +19,7 @@ import { UserAccount } from '../types/marketplace';
 
 interface DashboardLayoutProps {
   user: UserAccount | null;
+  authChecked?: boolean;
   unreadNotificationsCount: number;
   pendingBookingsCount: number;
   onLogout: () => void;
@@ -28,45 +27,37 @@ interface DashboardLayoutProps {
 
 export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   user,
+  authChecked = true,
   unreadNotificationsCount,
   pendingBookingsCount,
   onLogout,
 }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const location = useLocation();
+
+  if (!user && !authChecked) {
+    return (
+      <section className="max-w-xl mx-auto my-8 bg-white rounded-2xl border border-[#EADBC2] p-8 text-center space-y-3 shadow-xs">
+        <div className="w-12 h-12 rounded-2xl bg-[#FFF4D6] border border-[#EADBC2] text-[#593B2A] flex items-center justify-center mx-auto">
+          <Loader2 className="w-6 h-6 animate-spin" />
+        </div>
+        <h1 className="font-display text-lg font-extrabold text-[#382619]">
+          Restoring Your LocalMarket Session
+        </h1>
+        <p className="text-xs text-[#6F5643]">
+          Verifying your signed-in account before loading your dashboard...
+        </p>
+      </section>
+    );
+  }
 
   if (!user) {
+    const redirectTarget = `${location.pathname}${location.search}`;
     return (
-      <section className="max-w-2xl mx-auto my-6 bg-white rounded-2xl border border-[#EADBC2] p-6 sm:p-10 text-center space-y-5 shadow-xs">
-        <div className="w-14 h-14 rounded-2xl bg-[#FFF4D6] border border-[#EADBC2] text-[#593B2A] flex items-center justify-center mx-auto">
-          <Lock className="w-7 h-7" />
-        </div>
-        <div className="space-y-2">
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#382619]">
-            Sign In to Access Your Dashboard
-          </h1>
-          <p className="text-xs sm:text-sm text-[#6F5643] max-w-md mx-auto leading-relaxed">
-            Manage your favorites, orders, seller products, service listings, booking requests, and
-            account capabilities from one unified LocalMarket dashboard.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-          <Link
-            to="/login"
-            className="px-5 py-2.5 rounded-xl bg-[#593B2A] hover:bg-[#3B2518] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2"
-          >
-            <LogIn className="w-4 h-4 text-[#F5B82E]" />
-            <span>Go to Login</span>
-          </Link>
-          <Link
-            to="/signup"
-            className="px-5 py-2.5 rounded-xl border border-[#D8C5A5] bg-white hover:bg-[#FFF9ED] text-[#382619] text-xs sm:text-sm font-bold inline-flex items-center gap-2"
-          >
-            <UserPlus className="w-4 h-4 text-[#593B2A]" />
-            <span>Create Account</span>
-          </Link>
-        </div>
-      </section>
+      <Navigate
+        to={`/login?redirect=${encodeURIComponent(redirectTarget)}`}
+        replace
+      />
     );
   }
 

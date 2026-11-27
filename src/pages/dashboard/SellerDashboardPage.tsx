@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Camera,
   CheckCircle2,
@@ -84,6 +84,7 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
   const [images, setImages] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -91,6 +92,30 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
       void onRefreshProducts?.();
     }
   }, [user.capabilities.sell, onRefreshProducts]);
+
+  useEffect(() => {
+    if (user.capabilities.sell && searchParams.get('action') === 'add') {
+      setEditingId(null);
+      setTitle('');
+      setCategory('Mobiles');
+      setCondition('New');
+      setPrice('');
+      setStock('');
+      setListingStatus('Active');
+      setProvince(getProvinceForCity(user.city));
+      setCity(user.city);
+      setArea(user.area);
+      setDescription('');
+      setImages([]);
+      setFormError(null);
+      setActiveTab('products');
+      setFormOpen(true);
+
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('action');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [user.capabilities.sell, user.city, user.area, searchParams, setSearchParams]);
 
   if (!user.capabilities.sell) {
     return (
@@ -118,7 +143,7 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
   }
 
   const myProducts = products.filter(
-    (p) => p.ownerId === user.id || p.sellerName.toLowerCase() === user.name.toLowerCase()
+    (p) => !p.ownerId || p.ownerId === user.id
   );
   const buyerEnquiries = enquiries.filter(
     (e) =>

@@ -43,7 +43,9 @@ function isAllowedMutationOrigin(req: AuthenticatedRequest): boolean {
 
   try {
     const originUrl = new URL(origin);
-    return Boolean(requestHost && originUrl.host === requestHost);
+    return Boolean(
+      requestHost && originUrl.host.toLowerCase() === requestHost.trim().toLowerCase()
+    );
   } catch {
     return false;
   }

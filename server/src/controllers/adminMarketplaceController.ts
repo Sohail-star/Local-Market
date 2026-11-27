@@ -87,14 +87,41 @@ export async function listAdminProductsHandler(
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const statusFilter =
       typeof req.query.status === 'string' ? req.query.status.trim().toUpperCase() : 'ALL';
+    const moderationFilter =
+      typeof req.query.moderationStatus === 'string'
+        ? req.query.moderationStatus.trim().toUpperCase()
+        : '';
+
+    const rawPage = Number.parseInt(String(req.query.page ?? '1'), 10);
+    const rawLimit = Number.parseInt(String(req.query.limit ?? '150'), 10);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 250) : 150;
+    const skip = (page - 1) * limit;
 
     const where: Prisma.ProductWhereInput = {};
-    if (statusFilter !== 'ALL' && ['ACTIVE', 'PAUSED', 'SOLD', 'REMOVED'].includes(statusFilter)) {
-      where.status = statusFilter as ProductStatus;
+    if (statusFilter !== 'ALL') {
+      if (['ACTIVE', 'PAUSED', 'SOLD', 'REMOVED'].includes(statusFilter)) {
+        where.status = statusFilter as ProductStatus;
+      } else if (statusFilter === 'PENDING' || statusFilter === 'UNDER_REVIEW') {
+        where.moderationStatus = 'UNDER_REVIEW';
+      } else if (statusFilter === 'APPROVED') {
+        where.moderationStatus = 'APPROVED';
+      } else if (statusFilter === 'FLAGGED' || statusFilter === 'REJECTED') {
+        where.moderationStatus = 'FLAGGED';
+      }
     }
+
+    if (
+      moderationFilter &&
+      ['APPROVED', 'UNDER_REVIEW', 'FLAGGED', 'REMOVED'].includes(moderationFilter)
+    ) {
+      where.moderationStatus = moderationFilter as ModerationStatus;
+    }
+
     if (search) {
       where.OR = [
         { title: { contains: search, mode: 'insensitive' } },
+        { description: { contains: search, mode: 'insensitive' } },
         { city: { contains: search, mode: 'insensitive' } },
         { area: { contains: search, mode: 'insensitive' } },
         { owner: { fullName: { contains: search, mode: 'insensitive' } } },
@@ -103,58 +130,75 @@ export async function listAdminProductsHandler(
       ];
     }
 
-    const products = await prisma.product.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: 150,
-      include: {
-        owner: {
-          select: {
-            id: true,
-            fullName: true,
-            email: true,
-            phone: true,
-            sellerVerified: true,
+    const [total, products] = await Promise.all([
+      prisma.product.count({ where }),
+      prisma.product.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip,
+        take: limit,
+        include: {
+          owner: {
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              phone: true,
+              sellerVerified: true,
+            },
+          },
+          category: {
+            select: {
+              id: true,
+              name: true,
+              slug: true,
+            },
+          },
+          images: {
+            orderBy: [{ isPrimary: 'desc' }, { sortOrder: 'asc' }],
+            take: 6,
+            select: { url: true },
           },
         },
-        category: {
-          select: {
-            id: true,
-            name: true,
-            slug: true,
-          },
-        },
-        images: {
-          orderBy: { sortOrder: 'asc' },
-          take: 1,
-          select: { url: true },
-        },
-      },
-    });
+      }),
+    ]);
 
     sendSuccess(res, 200, 'Marketplace products retrieved.', {
-      products: products.map((p) => ({
-        id: p.id,
-        slug: p.slug,
-        title: p.title,
-        condition: p.condition,
-        price: Number(p.price),
-        originalPrice: p.originalPrice ? Number(p.originalPrice) : null,
-        currency: p.currency,
-        badge: p.badge,
-        isFeatured: p.badge === 'HOT',
-        stock: p.stock,
-        province: p.province,
-        city: p.city,
-        area: p.area,
-        status: p.status,
-        moderationStatus: p.moderationStatus,
-        primaryImageUrl: p.images[0]?.url || null,
-        owner: p.owner,
-        category: p.category,
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-      })),
+      products: products.map((p) => {
+        const primaryImg = p.images[0]?.url || null;
+        return {
+          id: p.id,
+          slug: p.slug,
+          title: p.title,
+          description: p.description,
+          condition: p.condition,
+          price: Number(p.price),
+          originalPrice: p.originalPrice ? Number(p.originalPrice) : null,
+          currency: p.currency,
+          badge: p.badge,
+          isFeatured: p.badge === 'HOT',
+          stock: p.stock,
+          deliveryEstimate: p.deliveryEstimate,
+          province: p.province,
+          city: p.city,
+          area: p.area,
+          status: p.status,
+          moderationStatus: p.moderationStatus,
+          primaryImage: primaryImg,
+          primaryImageUrl: primaryImg,
+          galleryImages: p.images.map((img) => img.url),
+          owner: p.owner,
+          category: p.category,
+          createdAt: p.createdAt,
+          updatedAt: p.updatedAt,
+        };
+      }),
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
     });
   } catch (err) {
     next(err);
@@ -271,6 +315,7 @@ export async function updateAdminProductStatusHandler(
         area: updated.area,
         status: updated.status,
         moderationStatus: updated.moderationStatus,
+        primaryImage: updated.images[0]?.url || null,
         primaryImageUrl: updated.images[0]?.url || null,
         owner: updated.owner,
         category: updated.category,

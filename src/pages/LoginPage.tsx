@@ -258,7 +258,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onAuthenticate }) => {
 
             <div className="pt-3 border-t border-[#F0E3CC] text-center text-xs text-[#6F5643]">
               New to LocalMarket?{' '}
-              <Link to="/signup" className="font-bold text-[#593B2A] hover:underline">
+              <Link
+                to={
+                  redirectPath
+                    ? `/signup?redirect=${encodeURIComponent(safeRedirect)}`
+                    : '/signup'
+                }
+                className="font-bold text-[#593B2A] hover:underline"
+              >
                 Create an Account
               </Link>
             </div>

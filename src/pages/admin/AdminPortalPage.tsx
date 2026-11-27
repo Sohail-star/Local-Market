@@ -235,7 +235,14 @@ export const AdminPortalPage: React.FC = () => {
           tasks.push(
             apiListAdminProducts()
               .then(setProducts)
-              .catch(() => undefined),
+              .catch((err) => {
+                showNotice(
+                  'error',
+                  err instanceof Error
+                    ? `Products sync failed: ${err.message}`
+                    : 'Failed to load marketplace products from database.'
+                );
+              }),
             apiListAdminServices()
               .then(setServices)
               .catch(() => undefined),
@@ -267,7 +274,7 @@ export const AdminPortalPage: React.FC = () => {
         setLoadingData(false);
       }
     },
-    [admin, rangeDays, isAdminOrSuper, isModOrHigher, isSupportOrHigher]
+    [admin, rangeDays, isAdminOrSuper, isModOrHigher, isSupportOrHigher, showNotice]
   );
 
   useEffect(() => {
@@ -275,6 +282,37 @@ export const AdminPortalPage: React.FC = () => {
       void refreshAllData();
     }
   }, [admin, refreshAllData]);
+
+  // Keep Products & Overview synchronized when navigating into the Products tab or returning to the browser tab
+  useEffect(() => {
+    if (!admin || !isModOrHigher) return;
+
+    const refreshCatalogSnapshot = () => {
+      void apiListAdminProducts()
+        .then(setProducts)
+        .catch(() => undefined);
+      void apiGetAdminOverview()
+        .then(setOverview)
+        .catch(() => undefined);
+    };
+
+    if (activeTab === 'products') {
+      refreshCatalogSnapshot();
+    }
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible' && activeTab === 'products') {
+        refreshCatalogSnapshot();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [admin, isModOrHigher, activeTab]);
 
   const handleRangeChange = async (days: number) => {
     setRangeDays(days);

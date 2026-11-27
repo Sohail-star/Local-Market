@@ -269,6 +269,8 @@ export interface AdminProductRow {
   status: 'ACTIVE' | 'PAUSED' | 'SOLD' | 'REMOVED';
   moderationStatus: 'APPROVED' | 'UNDER_REVIEW' | 'FLAGGED' | 'REMOVED';
   primaryImage: string | null;
+  primaryImageUrl?: string | null;
+  galleryImages?: string[];
   owner: {
     id: string;
     fullName: string;
@@ -460,6 +462,32 @@ interface ApiEnvelope<T> {
   error?: { message?: string };
 }
 
+let inFlightAdminRefresh: Promise<boolean> | null = null;
+
+async function refreshAdminSessionOnce(): Promise<boolean> {
+  if (inFlightAdminRefresh) {
+    return inFlightAdminRefresh;
+  }
+
+  inFlightAdminRefresh = (async () => {
+    try {
+      const refreshRes = await fetch('/api/admin/auth/refresh', {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { 'X-Requested-With': 'LocalMarket-Web' },
+      });
+      return refreshRes.ok;
+    } catch {
+      return false;
+    } finally {
+      inFlightAdminRefresh = null;
+    }
+  })();
+
+  return inFlightAdminRefresh;
+}
+
 async function rawAdminFetch<T>(
   path: string,
   options: RequestInit = {},
@@ -468,18 +496,17 @@ async function rawAdminFetch<T>(
   const response = await fetch(path, {
     ...options,
     credentials: 'include',
+    cache: 'no-store',
     headers: {
       'Content-Type': 'application/json',
+      'X-Requested-With': 'LocalMarket-Web',
       ...(options.headers ?? {}),
     },
   });
 
   if (response.status === 401 && allowRefreshRetry && !path.includes('/api/admin/auth/')) {
-    const refreshRes = await fetch('/api/admin/auth/refresh', {
-      method: 'POST',
-      credentials: 'include',
-    });
-    if (refreshRes.ok) {
+    const refreshed = await refreshAdminSessionOnce();
+    if (refreshed) {
       return rawAdminFetch<T>(path, options, false);
     }
   }
@@ -623,15 +650,32 @@ export async function apiListAdminProviders(params?: {
 // Products, Services, Categories & Locations
 // =============================================================================
 
-export async function apiListAdminProducts(search = '', status = 'ALL'): Promise<AdminProductRow[]> {
+export async function apiListAdminProducts(
+  search = '',
+  status = 'ALL',
+  page = 1,
+  limit = 200
+): Promise<AdminProductRow[]> {
   const qs = new URLSearchParams();
   if (search) qs.set('search', search);
   if (status && status !== 'ALL') qs.set('status', status);
+  if (page > 1) qs.set('page', String(page));
+  if (limit !== 150) qs.set('limit', String(limit));
   const query = qs.toString() ? `?${qs.toString()}` : '';
   const { data } = await rawAdminFetch<{ products: AdminProductRow[] }>(
     `/api/admin/marketplace/products${query}`
   );
-  return data.products;
+  const seen = new Set<string>();
+  const normalized: AdminProductRow[] = [];
+  for (const item of data.products ?? []) {
+    if (!item?.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    normalized.push({
+      ...item,
+      primaryImage: item.primaryImage ?? item.primaryImageUrl ?? null,
+    });
+  }
+  return normalized;
 }
 
 export async function apiUpdateAdminProductStatus(

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Camera,
@@ -60,6 +60,12 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
   const [images, setImages] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (open && user?.name && !sellerName) {
+      setSellerName(user.name);
+    }
+  }, [open, user?.name, sellerName]);
 
   if (!open) return null;
 

@@ -18,6 +18,44 @@ async function parseJsonSafe<T>(res: Response): Promise<ApiEnvelope<T>> {
   }
 }
 
+export const USER_SESSION_EXPIRED_EVENT = 'localmarket:user-session-expired';
+
+export function notifyUserSessionExpired(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(USER_SESSION_EXPIRED_EVENT));
+  }
+}
+
+let inFlightUserRefresh: Promise<UserAccount | null> | null = null;
+
+export async function refreshUserSessionOnce(): Promise<UserAccount | null> {
+  if (inFlightUserRefresh) {
+    return inFlightUserRefresh;
+  }
+
+  inFlightUserRefresh = (async () => {
+    try {
+      const refreshRes = await fetch('/api/auth/refresh', {
+        method: 'POST',
+        credentials: 'include',
+        cache: 'no-store',
+        headers: { 'X-Requested-With': 'LocalMarket-Web' },
+      });
+      if (!refreshRes.ok) {
+        return null;
+      }
+      const refreshBody = await parseJsonSafe<{ user: UserAccount }>(refreshRes);
+      return refreshBody.data?.user ?? null;
+    } catch {
+      return null;
+    } finally {
+      inFlightUserRefresh = null;
+    }
+  })();
+
+  return inFlightUserRefresh;
+}
+
 export async function apiRegisterUser(payload: {
   fullName: string;
   email: string;
@@ -33,7 +71,10 @@ export async function apiRegisterUser(payload: {
     method: 'POST',
     credentials: 'include',
     cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'LocalMarket-Web',
+    },
     body: JSON.stringify(payload),
   });
   const body = await parseJsonSafe<{ user: UserAccount }>(res);
@@ -48,7 +89,10 @@ export async function apiLoginUser(identifier: string, password: string): Promis
     method: 'POST',
     credentials: 'include',
     cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'LocalMarket-Web',
+    },
     body: JSON.stringify({ identifier, password }),
   });
   const body = await parseJsonSafe<{ user: UserAccount }>(res);
@@ -63,18 +107,10 @@ export async function apiFetchCurrentUser(): Promise<UserAccount | null> {
     method: 'GET',
     credentials: 'include',
     cache: 'no-store',
+    headers: { 'X-Requested-With': 'LocalMarket-Web' },
   });
   if (res.status === 401) {
-    const refreshRes = await fetch('/api/auth/refresh', {
-      method: 'POST',
-      credentials: 'include',
-      cache: 'no-store',
-    });
-    if (!refreshRes.ok) {
-      return null;
-    }
-    const refreshBody = await parseJsonSafe<{ user: UserAccount }>(refreshRes);
-    return refreshBody.data?.user ?? null;
+    return refreshUserSessionOnce();
   }
   const body = await parseJsonSafe<{ user: UserAccount }>(res);
   if (!res.ok || !body.success || !body.data?.user) {
@@ -88,19 +124,35 @@ export async function apiLogoutUser(): Promise<void> {
     method: 'POST',
     credentials: 'include',
     cache: 'no-store',
+    headers: { 'X-Requested-With': 'LocalMarket-Web' },
   }).catch(() => undefined);
 }
 
 export async function apiUpdateUserCapabilities(
   capabilities: Partial<UserCapabilities>
 ): Promise<UserAccount> {
-  const res = await fetch('/api/auth/capabilities', {
-    method: 'PATCH',
-    credentials: 'include',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(capabilities),
-  });
+  const exec = () =>
+    fetch('/api/auth/capabilities', {
+      method: 'PATCH',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'LocalMarket-Web',
+      },
+      body: JSON.stringify(capabilities),
+    });
+
+  let res = await exec();
+  if (res.status === 401) {
+    const refreshedUser = await refreshUserSessionOnce();
+    if (refreshedUser) {
+      res = await exec();
+    } else {
+      notifyUserSessionExpired();
+    }
+  }
+
   const body = await parseJsonSafe<{ user: UserAccount }>(res);
   if (!res.ok || !body.success || !body.data?.user) {
     throw new Error(body.message || 'Failed to update account capabilities.');

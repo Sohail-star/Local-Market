@@ -1,4 +1,5 @@
 import type { Product, ServiceItem } from '../types/marketplace';
+import { notifyUserSessionExpired, refreshUserSessionOnce } from './authApi';
 
 interface ApiEnvelope<T> {
   success: boolean;
@@ -22,24 +23,28 @@ async function parseEnvelope<T>(res: Response): Promise<ApiEnvelope<T>> {
 }
 
 async function fetchWithAuthRetry(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const res = await fetch(input, {
-    credentials: 'include',
-    cache: 'no-store',
-    ...init,
-  });
+  const headers: HeadersInit = {
+    'X-Requested-With': 'LocalMarket-Web',
+    ...(init?.headers ?? {}),
+  };
 
-  if (res.status === 401) {
-    const refreshRes = await fetch('/api/auth/refresh', {
-      method: 'POST',
+  const exec = () =>
+    fetch(input, {
+      ...init,
+      headers,
       credentials: 'include',
       cache: 'no-store',
     });
-    if (refreshRes.ok) {
-      return fetch(input, {
-        credentials: 'include',
-        cache: 'no-store',
-        ...init,
-      });
+
+  let res = await exec();
+
+  if (res.status === 401) {
+    const refreshedUser = await refreshUserSessionOnce();
+    if (refreshedUser) {
+      res = await exec();
+    }
+    if (res.status === 401) {
+      notifyUserSessionExpired();
     }
   }
 

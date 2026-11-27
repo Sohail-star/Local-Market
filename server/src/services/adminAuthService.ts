@@ -189,13 +189,36 @@ function signAdminTokens(params: {
   return { accessToken, refreshToken };
 }
 
-export function getAdminCookieOptions(maxAgeSeconds: number, isSecure = env.isProduction) {
+export interface AdminCookieOptions {
+  httpOnly: true;
+  secure: boolean;
+  sameSite: 'none' | 'lax';
+  path: string;
+  maxAge?: number;
+  partitioned?: boolean;
+}
+
+export function getAdminCookieOptions(
+  maxAgeSeconds: number,
+  isSecure = env.isProduction
+): AdminCookieOptions {
   return {
     httpOnly: true,
     secure: isSecure,
-    sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
+    sameSite: isSecure ? 'none' : 'lax',
     path: '/api/admin',
     maxAge: maxAgeSeconds * 1000,
+    ...(isSecure ? { partitioned: true } : {}),
+  };
+}
+
+export function getAdminClearCookieOptions(isSecure = env.isProduction): AdminCookieOptions {
+  return {
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: isSecure ? 'none' : 'lax',
+    path: '/api/admin',
+    ...(isSecure ? { partitioned: true } : {}),
   };
 }
 

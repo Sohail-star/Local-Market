@@ -20,11 +20,17 @@ import {
 } from '../services/advertisementApi';
 
 interface AdCarouselProps {
+  city?: string;
+  province?: string;
+  audience?: string;
   onOpenSellerModal?: () => void;
   onOpenProviderModal?: () => void;
 }
 
 export const AdCarousel: React.FC<AdCarouselProps> = ({
+  city,
+  province,
+  audience,
   onOpenSellerModal,
   onOpenProviderModal,
 }) => {
@@ -33,13 +39,20 @@ export const AdCarousel: React.FC<AdCarouselProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const [inView, setInView] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const containerRef = useRef<HTMLElement | null>(null);
   const trackedImpressionsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let mounted = true;
     setLoading(true);
-    fetchPublicAdvertisements({ placement: 'HOMEPAGE_TOP_CAROUSEL' })
+    fetchPublicAdvertisements({
+      placement: 'HOMEPAGE_TOP_CAROUSEL',
+      city,
+      province,
+      audience,
+      limit: 6,
+    })
       .then((list) => {
         if (!mounted) return;
         setAds(list);
@@ -51,7 +64,7 @@ export const AdCarousel: React.FC<AdCarouselProps> = ({
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [city, province, audience]);
 
   // Track visibility via IntersectionObserver before logging impressions
   useEffect(() => {
@@ -79,7 +92,7 @@ export const AdCarousel: React.FC<AdCarouselProps> = ({
     if (!current) return;
     if (trackedImpressionsRef.current.has(current.id)) return;
     trackedImpressionsRef.current.add(current.id);
-    void trackAdvertisementImpression(current.id);
+    void trackAdvertisementImpression(current.id, 'HOMEPAGE_TOP_CAROUSEL');
   }, [inView, ads, activeIndex]);
 
   // Auto-advance carousel smoothly when >1 ads and not hovered/paused
@@ -165,9 +178,10 @@ export const AdCarousel: React.FC<AdCarouselProps> = ({
   const activeAd = ads[activeIndex] ?? ads[0];
   const isInternal = isInternalSafeRoute(activeAd.destinationUrl);
   const isExternal = !isInternal && isExternalSafeHttpUrl(activeAd.destinationUrl);
+  const imageBroken = Boolean(failedImages[activeAd.id]);
 
   const handleAdClick = () => {
-    void trackAdvertisementClick(activeAd.id);
+    void trackAdvertisementClick(activeAd.id, 'HOMEPAGE_TOP_CAROUSEL');
   };
 
   return (
@@ -181,29 +195,50 @@ export const AdCarousel: React.FC<AdCarouselProps> = ({
       className="relative rounded-2xl overflow-hidden border border-[#EADBC2] bg-[#2D1D13] shadow-sm group"
     >
       {/* Responsive Banner Aspect Container */}
-      <div className="relative w-full min-h-[200px] sm:min-h-[240px] lg:min-h-[270px] flex items-end">
-        <img
-          src={activeAd.imageUrl}
-          alt={activeAd.title}
-          className="absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-500 motion-reduce:transition-none"
-          loading="eager"
-        />
+      <div className="relative w-full min-h-[210px] sm:min-h-[250px] lg:min-h-[280px] flex items-end">
+        {!imageBroken ? (
+          <picture className="absolute inset-0 w-full h-full">
+            {activeAd.mobileImageUrl && (
+              <source media="(max-width: 767px)" srcSet={activeAd.mobileImageUrl} />
+            )}
+            <img
+              src={activeAd.imageUrl}
+              alt={activeAd.title}
+              referrerPolicy="no-referrer"
+              onError={() => setFailedImages((prev) => ({ ...prev, [activeAd.id]: true }))}
+              className="w-full h-full object-cover object-center transition-opacity duration-300 motion-reduce:transition-none"
+              loading="eager"
+            />
+          </picture>
+        ) : (
+          <div
+            className="absolute inset-0 bg-gradient-to-br from-[#593B2A] via-[#6B4732] to-[#2F1D12]"
+            aria-hidden="true"
+          />
+        )}
 
-        {/* Editorial Contrast Scrim */}
+        {/* Measured Contrast Scrim */}
         <div
-          className="absolute inset-0 bg-gradient-to-r from-[#20130B]/92 via-[#2F1D12]/70 to-[#20130B]/20"
+          className="absolute inset-0 bg-gradient-to-r from-[#20130B]/92 via-[#2F1D12]/72 to-[#20130B]/25"
           aria-hidden="true"
         />
 
-        {/* Top-left Sponsored Label */}
-        <div className="absolute top-3 left-4 sm:left-6 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-black/55 backdrop-blur-xs border border-white/15 text-[10px] font-bold uppercase tracking-wider text-[#F7DC94]">
-          <Megaphone className="w-3 h-3 text-[#F5B82E]" />
-          <span>Sponsored</span>
+        {/* Top-left Sponsored Disclosure */}
+        <div className="absolute top-3 left-4 sm:left-6 z-10 flex items-center gap-2 text-[11px] font-bold text-[#F7DC94]">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-black/60 border border-white/15">
+            <Megaphone className="w-3 h-3 text-[#F5B82E]" />
+            <span>Sponsored</span>
+          </span>
+          {activeAd.advertiserName && (
+            <span className="text-[#F5E9D4]/90 drop-shadow-xs">
+              by {activeAd.advertiserName}
+            </span>
+          )}
         </div>
 
         {/* Slide Content */}
         <div className="relative z-10 w-full px-5 py-6 sm:px-8 sm:py-8 lg:px-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="max-w-xl space-y-2 pt-5 sm:pt-0">
+          <div className="max-w-xl space-y-2 pt-6 sm:pt-2">
             <h2 className="font-display text-xl sm:text-2xl lg:text-3xl font-extrabold text-white leading-tight text-balance drop-shadow-xs">
               {activeAd.title}
             </h2>

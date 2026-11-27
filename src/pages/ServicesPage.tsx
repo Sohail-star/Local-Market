@@ -13,11 +13,13 @@ import { ServiceCard } from '../components/ServiceCard';
 import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { ProvinceName, getProvinceForCity } from '../data/locations';
 import { ALL_SERVICE_CATEGORIES } from '../data/marketplaceData';
+import { deriveVisitorAudiences } from '../services/advertisementApi';
 import {
   CityName,
   ServiceAvailability,
   ServiceCategoryLabel,
   ServiceItem,
+  UserAccount,
 } from '../types/marketplace';
 
 interface ServicesPageProps {
@@ -30,6 +32,7 @@ interface ServicesPageProps {
   onToggleFavoriteService: (id: string) => void;
   onContactService: (service: ServiceItem) => void;
   onOpenProviderModal: () => void;
+  user?: UserAccount | null;
 }
 
 const PAGE_SIZE = 8;
@@ -44,6 +47,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
   onToggleFavoriteService,
   onContactService,
   onOpenProviderModal,
+  user,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategoryLabel | 'All'>('All');
@@ -233,6 +237,10 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
       <SponsoredAdSlot
         placement="SERVICES_SECTION"
         targetCategory={selectedCategory === 'All' ? undefined : selectedCategory}
+        serviceCategory={selectedCategory === 'All' ? undefined : selectedCategory}
+        city={selectedCity}
+        province={province}
+        audience={deriveVisitorAudiences(user)}
         maxAds={1}
       />
 

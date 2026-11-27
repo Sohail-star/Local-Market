@@ -213,7 +213,14 @@ export const SignupPage: React.FC<SignupPageProps> = ({ defaultCity, onAuthentic
           </div>
           <div className="text-xs text-[#6F5643]">
             Already registered?{' '}
-            <Link to="/login" className="font-bold text-[#593B2A] hover:underline">
+            <Link
+              to={
+                redirectPath
+                  ? `/login?redirect=${encodeURIComponent(safeRedirect)}`
+                  : '/login'
+              }
+              className="font-bold text-[#593B2A] hover:underline"
+            >
               Login here
             </Link>
           </div>

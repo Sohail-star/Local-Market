@@ -1,10 +1,11 @@
-import type { NextFunction, Request, Response } from 'express';
+import type { CookieOptions, NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import {
   USER_ACCESS_COOKIE,
   USER_ACCESS_COOKIE_MAX_AGE,
   USER_REFRESH_COOKIE,
   USER_REFRESH_COOKIE_MAX_AGE,
+  getUserClearCookieOptions,
   getUserCookieOptions,
   getUserProfileById,
   loginDemoMarketplaceUser,
@@ -40,33 +41,42 @@ const loginSchema = z.object({
   password: z.string().min(6, 'Password must be at least 6 characters.').max(128),
 });
 
+function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const forwardedProto = req.header('x-forwarded-proto');
+  if (forwardedProto) {
+    const firstProto = forwardedProto.split(',')[0]?.trim().toLowerCase();
+    if (firstProto === 'https') return true;
+  }
+  const origin = req.header('origin');
+  if (origin && origin.toLowerCase().startsWith('https://')) return true;
+  const referer = req.header('referer');
+  if (referer && referer.toLowerCase().startsWith('https://')) return true;
+  return false;
+}
+
 function setUserAuthCookies(
   req: Request,
   res: Response,
   accessToken: string,
   refreshToken: string
 ): void {
-  const isSecure = req.secure || req.header('x-forwarded-proto') === 'https';
+  const isSecure = isSecureRequest(req);
   res.cookie(
     USER_ACCESS_COOKIE,
     accessToken,
-    getUserCookieOptions(USER_ACCESS_COOKIE_MAX_AGE, isSecure)
+    getUserCookieOptions(USER_ACCESS_COOKIE_MAX_AGE, isSecure) as CookieOptions
   );
   res.cookie(
     USER_REFRESH_COOKIE,
     refreshToken,
-    getUserCookieOptions(USER_REFRESH_COOKIE_MAX_AGE, isSecure)
+    getUserCookieOptions(USER_REFRESH_COOKIE_MAX_AGE, isSecure) as CookieOptions
   );
 }
 
 function clearUserAuthCookies(req: Request, res: Response): void {
-  const isSecure = req.secure || req.header('x-forwarded-proto') === 'https';
-  const baseOptions = {
-    httpOnly: true,
-    secure: isSecure,
-    sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
-    path: '/api',
-  };
+  const isSecure = isSecureRequest(req);
+  const baseOptions = getUserClearCookieOptions(isSecure) as CookieOptions;
   res.clearCookie(USER_ACCESS_COOKIE, baseOptions);
   res.clearCookie(USER_REFRESH_COOKIE, baseOptions);
 }
@@ -143,6 +153,7 @@ export async function refreshUserHandler(
   try {
     const refreshToken = req.cookies?.[USER_REFRESH_COOKIE];
     if (typeof refreshToken !== 'string' || !refreshToken) {
+      clearUserAuthCookies(req, res);
       sendError(res, 401, 'Refresh session not found.');
       return;
     }
@@ -151,6 +162,7 @@ export async function refreshUserHandler(
     setUserAuthCookies(req, res, result.accessToken, result.refreshToken);
     sendSuccess(res, 200, 'Session refreshed.', { user: result.user });
   } catch (err) {
+    clearUserAuthCookies(req, res);
     next(err);
   }
 }

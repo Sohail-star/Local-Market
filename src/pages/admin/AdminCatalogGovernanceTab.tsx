@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Edit3,
+  Eye,
   FolderTree,
   MapPin,
   Package,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -70,6 +72,18 @@ export const AdminCatalogGovernanceTab: React.FC<AdminCatalogGovernanceTabProps>
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [catTypeFilter, setCatTypeFilter] = useState<'ALL' | 'PRODUCT' | 'SERVICE'>('ALL');
+  const [productPage, setProductPage] = useState(1);
+  const [refreshingProducts, setRefreshingProducts] = useState(false);
+  const [inspectProduct, setInspectProduct] = useState<AdminProductRow | null>(null);
+
+  useEffect(() => {
+    setStatusFilter('ALL');
+    setProductPage(1);
+  }, [mode]);
+
+  useEffect(() => {
+    setProductPage(1);
+  }, [search, statusFilter]);
 
   // Product edit modal
   const [editProduct, setEditProduct] = useState<{
@@ -120,9 +134,24 @@ export const AdminCatalogGovernanceTab: React.FC<AdminCatalogGovernanceTabProps>
   const [newLoc, setNewLoc] = useState({ province: 'Punjab', city: '', areaName: '' });
   const [saving, setSaving] = useState(false);
 
+  const productCounts = useMemo(() => {
+    let approved = 0;
+    let pending = 0;
+    let flagged = 0;
+    let active = 0;
+    for (const p of products) {
+      if (p.moderationStatus === 'APPROVED') approved += 1;
+      if (p.moderationStatus === 'UNDER_REVIEW') pending += 1;
+      if (p.moderationStatus === 'FLAGGED') flagged += 1;
+      if (p.status === 'ACTIVE') active += 1;
+    }
+    return { total: products.length, approved, pending, flagged, active };
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
+      if (statusFilter === 'APPROVED' && p.moderationStatus !== 'APPROVED') return false;
       if (statusFilter === 'PENDING' && p.moderationStatus !== 'UNDER_REVIEW') return false;
       if (statusFilter === 'FLAGGED' && p.moderationStatus !== 'FLAGGED') return false;
       if (
@@ -135,11 +164,30 @@ export const AdminCatalogGovernanceTab: React.FC<AdminCatalogGovernanceTabProps>
       return (
         p.title.toLowerCase().includes(q) ||
         p.owner.fullName.toLowerCase().includes(q) ||
+        p.owner.email.toLowerCase().includes(q) ||
         p.city.toLowerCase().includes(q) ||
+        p.area.toLowerCase().includes(q) ||
         p.category.name.toLowerCase().includes(q)
       );
     });
   }, [products, search, statusFilter]);
+
+  const PRODUCTS_PER_PAGE = 20;
+  const totalProductPages = Math.max(1, Math.ceil(filteredProducts.length / PRODUCTS_PER_PAGE));
+  const safeProductPage = Math.min(productPage, totalProductPages);
+  const paginatedProducts = useMemo(() => {
+    const start = (safeProductPage - 1) * PRODUCTS_PER_PAGE;
+    return filteredProducts.slice(start, start + PRODUCTS_PER_PAGE);
+  }, [filteredProducts, safeProductPage]);
+
+  const handleManualProductRefresh = async () => {
+    setRefreshingProducts(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshingProducts(false);
+    }
+  };
 
   const filteredServices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -350,18 +398,35 @@ export const AdminCatalogGovernanceTab: React.FC<AdminCatalogGovernanceTabProps>
         </div>
 
         {mode !== 'taxonomy' ? (
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 rounded-lg border border-[#D8C5A5] bg-white text-xs font-semibold"
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="ACTIVE">Active</option>
-            <option value="PENDING">Pending Approval</option>
-            <option value="FLAGGED">Flagged / Rejected</option>
-            <option value="PAUSED">Paused / Suspended</option>
-            <option value="REMOVED">Removed</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="px-3 py-2 rounded-lg border border-[#D8C5A5] bg-white text-xs font-semibold"
+            >
+              <option value="ALL">All {mode === 'products' ? 'Products' : 'Statuses'}</option>
+              {mode === 'products' && <option value="APPROVED">Approved</option>}
+              <option value="PENDING">Pending Approval</option>
+              <option value="ACTIVE">Active</option>
+              <option value="FLAGGED">Flagged / Rejected</option>
+              <option value="PAUSED">Paused / Suspended</option>
+              {mode === 'products' && <option value="SOLD">Sold</option>}
+              <option value="REMOVED">Removed</option>
+            </select>
+            {mode === 'products' && (
+              <button
+                type="button"
+                onClick={handleManualProductRefresh}
+                disabled={refreshingProducts}
+                className="px-3 py-2 rounded-lg border border-[#D8C5A5] bg-[#FFF9ED] hover:bg-[#FFF2D4] text-[#593B2A] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${refreshingProducts ? 'animate-spin' : ''}`}
+                />
+                <span>Refresh</span>
+              </button>
+            )}
+          </div>
         ) : (
           <div className="inline-flex rounded-lg border border-[#EADBC2] bg-[#FFF9ED] p-0.5 text-xs">
             {(['ALL', 'PRODUCT', 'SERVICE'] as const).map((t) => (
@@ -383,14 +448,32 @@ export const AdminCatalogGovernanceTab: React.FC<AdminCatalogGovernanceTabProps>
       {/* PRODUCTS MANAGEMENT */}
       {mode === 'products' && (
         <div className="bg-white rounded-xl border border-[#EADBC2] overflow-hidden">
-          <div className="px-4 py-3 border-b border-[#F0E3CC] flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-[#F0E3CC] flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-extrabold text-[#382619] inline-flex items-center gap-2">
               <Package className="w-4 h-4 text-[#593B2A]" />
               <span>Product Listings ({filteredProducts.length})</span>
             </h3>
-            <span className="text-[11px] text-[#6F5643]">
-              Ownership stays with the real seller; Super Admin governs moderation &amp; safety.
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+              {[
+                { key: 'ALL', label: `All (${productCounts.total})` },
+                { key: 'APPROVED', label: `Approved (${productCounts.approved})` },
+                { key: 'PENDING', label: `Pending (${productCounts.pending})` },
+                { key: 'FLAGGED', label: `Flagged (${productCounts.flagged})` },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.key)}
+                  className={`px-2.5 py-1 rounded-md border transition-colors cursor-pointer ${
+                    statusFilter === tab.key
+                      ? 'bg-[#593B2A] text-[#F5B82E] border-[#593B2A]'
+                      : 'bg-[#FFF9ED] text-[#593B2A] border-[#EADBC2] hover:bg-[#FFF2D4]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {filteredProducts.length === 0 ? (
@@ -410,13 +493,15 @@ export const AdminCatalogGovernanceTab: React.FC<AdminCatalogGovernanceTabProps>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#F0E3CC]">
-                  {filteredProducts.map((p) => (
+                  {paginatedProducts.map((p) => {
+                    const thumb = p.primaryImage ?? p.primaryImageUrl ?? null;
+                    return (
                     <tr key={p.id} className="hover:bg-[#FFFDF8]">
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5">
-                          {p.primaryImage ? (
+                          {thumb ? (
                             <img
-                              src={p.primaryImage}
+                              src={thumb}
                               alt={p.title}
                               className="w-10 h-10 rounded-lg object-cover border border-[#EADBC2] shrink-0"
                             />
@@ -464,6 +549,14 @@ export const AdminCatalogGovernanceTab: React.FC<AdminCatalogGovernanceTabProps>
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setInspectProduct(p)}
+                            title="Inspect product details"
+                            className="p-1.5 rounded-lg border border-[#EADBC2] hover:bg-[#FFF9ED] text-[#593B2A] cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
@@ -565,9 +658,37 @@ export const AdminCatalogGovernanceTab: React.FC<AdminCatalogGovernanceTabProps>
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
+
+              {totalProductPages > 1 && (
+                <div className="px-4 py-3 border-t border-[#F0E3CC] bg-[#FFFDF8] flex items-center justify-between text-xs">
+                  <span className="text-[#6F5643]">
+                    Page <strong>{safeProductPage}</strong> of <strong>{totalProductPages}</strong> ·{' '}
+                    Showing {paginatedProducts.length} of {filteredProducts.length} products
+                  </span>
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safeProductPage <= 1}
+                      onClick={() => setProductPage((prev) => Math.max(1, prev - 1))}
+                      className="px-3 py-1 rounded-lg border border-[#D8C5A5] bg-white hover:bg-[#FFF9ED] disabled:opacity-50 font-bold text-[#593B2A] cursor-pointer"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safeProductPage >= totalProductPages}
+                      onClick={() => setProductPage((prev) => Math.min(totalProductPages, prev + 1))}
+                      className="px-3 py-1 rounded-lg border border-[#D8C5A5] bg-white hover:bg-[#FFF9ED] disabled:opacity-50 font-bold text-[#593B2A] cursor-pointer"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1368,6 +1489,135 @@ export const AdminCatalogGovernanceTab: React.FC<AdminCatalogGovernanceTabProps>
               </div>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* PRODUCT DETAILS INSPECTION MODAL */}
+      {inspectProduct && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setInspectProduct(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-[#EADBC2] max-w-lg w-full shadow-2xl overflow-hidden text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-[#593B2A] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2 min-w-0">
+                <Package className="w-4 h-4 text-[#F5B82E] shrink-0" />
+                <h4 className="font-bold text-sm truncate">Product Details</h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectProduct(null)}
+                className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+              <div className="flex gap-3.5 items-start">
+                {inspectProduct.primaryImage ?? inspectProduct.primaryImageUrl ? (
+                  <img
+                    src={(inspectProduct.primaryImage ?? inspectProduct.primaryImageUrl)!}
+                    alt={inspectProduct.title}
+                    className="w-20 h-20 rounded-xl object-cover border border-[#EADBC2] shrink-0"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-xl bg-[#FFF4D6] flex items-center justify-center shrink-0">
+                    <Package className="w-6 h-6 text-[#593B2A]" />
+                  </div>
+                )}
+                <div className="min-w-0 space-y-1">
+                  <h5 className="font-extrabold text-sm text-[#382619]">{inspectProduct.title}</h5>
+                  <p className="font-mono font-extrabold text-[#593B2A]">
+                    PKR {inspectProduct.price.toLocaleString('en-PK')} · Stock: {inspectProduct.stock}{' '}
+                    · {inspectProduct.condition}
+                  </p>
+                  <span
+                    className={`inline-flex px-2 py-0.5 rounded border text-[10px] font-extrabold ${statusTone(
+                      inspectProduct.status,
+                      inspectProduct.moderationStatus
+                    )}`}
+                  >
+                    {inspectProduct.status} · {inspectProduct.moderationStatus}
+                  </span>
+                </div>
+              </div>
+
+              {inspectProduct.description && (
+                <div className="rounded-xl bg-[#FFF9ED] border border-[#EADBC2] p-3">
+                  <p className="font-bold text-[#593B2A] mb-1">Description</p>
+                  <p className="text-[#382619] leading-relaxed whitespace-pre-line">
+                    {inspectProduct.description}
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#F0E3CC] p-3">
+                <div>
+                  <p className="text-[11px] text-[#6F5643]">Seller</p>
+                  <p className="font-bold text-[#382619]">{inspectProduct.owner.fullName}</p>
+                  <p className="text-[11px] text-[#6F5643]">{inspectProduct.owner.email}</p>
+                  {inspectProduct.owner.phone && (
+                    <p className="text-[11px] text-[#6F5643]">{inspectProduct.owner.phone}</p>
+                  )}
+                </div>
+                <div>
+                  <p className="text-[11px] text-[#6F5643]">Category &amp; Location</p>
+                  <p className="font-bold text-[#382619]">{inspectProduct.category.name}</p>
+                  <p className="text-[11px] text-[#6F5643]">
+                    {inspectProduct.area}, {inspectProduct.city}, {inspectProduct.province}
+                  </p>
+                  <p className="text-[10px] text-[#8C7055] mt-1">
+                    Created: {new Date(inspectProduct.createdAt).toLocaleString()}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-[#F0E3CC]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = inspectProduct.id;
+                    setInspectProduct(null);
+                    void runProductAction(targetId, {
+                      status: 'ACTIVE',
+                      moderationStatus: 'APPROVED',
+                      reason: 'Approved by administrator',
+                    });
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                >
+                  Approve &amp; Activate
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = inspectProduct;
+                    setInspectProduct(null);
+                    setRejectTarget({
+                      kind: 'product',
+                      id: target.id,
+                      title: target.title,
+                      reason: '',
+                    });
+                  }}
+                  className="px-3.5 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold cursor-pointer"
+                >
+                  Flag / Reject
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectProduct(null)}
+                  className="px-3.5 py-2 rounded-lg border border-[#EADBC2] font-bold text-[#593B2A] cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -14,7 +14,8 @@ import { ProductCard } from '../components/ProductCard';
 import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { PRODUCT_CATEGORY_GROUP } from '../data/categories';
 import { ProvinceName, getProvinceForCity } from '../data/locations';
-import { CityName, Product, ProductCategoryName } from '../types/marketplace';
+import { deriveVisitorAudiences } from '../services/advertisementApi';
+import { CityName, Product, ProductCategoryName, UserAccount } from '../types/marketplace';
 
 interface BuySellPageProps {
   products: Product[];
@@ -26,6 +27,7 @@ interface BuySellPageProps {
   onToggleFavorite: (id: string) => void;
   onAddToCart: (product: Product) => void;
   onOpenSellerModal: () => void;
+  user?: UserAccount | null;
 }
 
 type SortOption = 'featured' | 'price-asc' | 'price-desc' | 'rating';
@@ -43,6 +45,7 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
   onToggleFavorite,
   onAddToCart,
   onOpenSellerModal,
+  user,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ProductCategoryName | 'All'>('All');
@@ -315,6 +318,10 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
       <SponsoredAdSlot
         placement="MARKETPLACE_LISTING_SECTION"
         targetCategory={selectedCategory === 'All' ? undefined : selectedCategory}
+        productCategory={selectedCategory === 'All' ? undefined : selectedCategory}
+        city={selectedCity}
+        province={province}
+        audience={deriveVisitorAudiences(user)}
         maxAds={1}
       />
 

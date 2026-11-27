@@ -1,9 +1,18 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Layers, Package, Wrench } from 'lucide-react';
+import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { ALL_CATEGORY_GROUPS } from '../data/categories';
+import { getProvinceForCity } from '../data/locations';
+import { deriveVisitorAudiences } from '../services/advertisementApi';
+import { CityName, UserAccount } from '../types/marketplace';
 
-export const CategoriesPage: React.FC = () => {
+interface CategoriesPageProps {
+  selectedCity?: CityName;
+  user?: UserAccount | null;
+}
+
+export const CategoriesPage: React.FC<CategoriesPageProps> = ({ selectedCity, user }) => {
   const navigate = useNavigate();
   const [filterType, setFilterType] = useState<'all' | 'product' | 'service'>('all');
 
@@ -60,6 +69,15 @@ export const CategoriesPage: React.FC = () => {
           </Link>
         </div>
       </div>
+
+      <SponsoredAdSlot
+        placement="CATEGORY_PAGE"
+        city={selectedCity}
+        province={selectedCity ? getProvinceForCity(selectedCity) : undefined}
+        audience={deriveVisitorAudiences(user)}
+        variant="compact"
+        maxAds={1}
+      />
 
       <div className="space-y-5">
         {visibleGroups.map((group) => (

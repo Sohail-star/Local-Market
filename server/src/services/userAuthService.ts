@@ -72,13 +72,33 @@ export function isUserAuthConfigured(): boolean {
   return getUserAccessSecret().length >= 16 && getUserRefreshSecret().length >= 16;
 }
 
-export function getUserCookieOptions(maxAge: number, isSecure: boolean) {
+export interface UserCookieOptions {
+  httpOnly: true;
+  secure: boolean;
+  sameSite: 'none' | 'lax';
+  path: string;
+  maxAge?: number;
+  partitioned?: boolean;
+}
+
+export function getUserCookieOptions(maxAge: number, isSecure: boolean): UserCookieOptions {
   return {
     httpOnly: true,
     secure: isSecure,
-    sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
+    sameSite: isSecure ? 'none' : 'lax',
     path: '/api',
     maxAge,
+    ...(isSecure ? { partitioned: true } : {}),
+  };
+}
+
+export function getUserClearCookieOptions(isSecure: boolean): UserCookieOptions {
+  return {
+    httpOnly: true,
+    secure: isSecure,
+    sameSite: isSecure ? 'none' : 'lax',
+    path: '/api',
+    ...(isSecure ? { partitioned: true } : {}),
   };
 }
 

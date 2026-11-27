@@ -18,6 +18,8 @@ import {
 import { EnquiryModal, EnquiryTarget, SubmittedEnquiryPayload } from '../components/EnquiryModals';
 import { ProductCard } from '../components/ProductCard';
 import { SmartImage } from '../components/SmartImage';
+import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
+import { deriveVisitorAudiences } from '../services/advertisementApi';
 import { startOrFindConversation } from '../services/chatApi';
 import { apiFetchProductById } from '../services/marketplaceApi';
 import { Product, UserAccount } from '../types/marketplace';
@@ -435,6 +437,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Sponsored Advertisement Placement on Product Details Page */}
+      <SponsoredAdSlot
+        placement="PRODUCT_DETAILS_PAGE"
+        city={product.city}
+        province={product.province}
+        targetCategory={product.category}
+        productCategory={product.category}
+        audience={deriveVisitorAudiences(user)}
+        variant="compact"
+        maxAds={1}
+      />
 
       {/* Related Products */}
       {relatedProducts.length > 0 && (

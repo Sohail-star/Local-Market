@@ -1,11 +1,12 @@
 import type { AdminRoleCode } from '@prisma/client';
-import type { Request, Response, NextFunction } from 'express';
+import type { CookieOptions, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import {
   ADMIN_ACCESS_COOKIE,
   ADMIN_ACCESS_COOKIE_MAX_AGE,
   ADMIN_REFRESH_COOKIE,
   ADMIN_REFRESH_COOKIE_MAX_AGE,
+  getAdminClearCookieOptions,
   getAdminCookieOptions,
   getAdminSetupStatus,
   getAuthenticatedAdminProfile,
@@ -42,33 +43,42 @@ export const adminLoginSchema = z.object({
   preferredRole: z.enum(ADMIN_ROLE_VALUES).optional(),
 });
 
+function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const forwardedProto = req.header('x-forwarded-proto');
+  if (forwardedProto) {
+    const firstProto = forwardedProto.split(',')[0]?.trim().toLowerCase();
+    if (firstProto === 'https') return true;
+  }
+  const origin = req.header('origin');
+  if (origin && origin.toLowerCase().startsWith('https://')) return true;
+  const referer = req.header('referer');
+  if (referer && referer.toLowerCase().startsWith('https://')) return true;
+  return false;
+}
+
 function setAdminAuthCookies(
   req: Request,
   res: Response,
   accessToken: string,
   refreshToken: string
 ): void {
-  const isSecure = req.secure || req.header('x-forwarded-proto') === 'https';
+  const isSecure = isSecureRequest(req);
   res.cookie(
     ADMIN_ACCESS_COOKIE,
     accessToken,
-    getAdminCookieOptions(ADMIN_ACCESS_COOKIE_MAX_AGE, isSecure)
+    getAdminCookieOptions(ADMIN_ACCESS_COOKIE_MAX_AGE, isSecure) as CookieOptions
   );
   res.cookie(
     ADMIN_REFRESH_COOKIE,
     refreshToken,
-    getAdminCookieOptions(ADMIN_REFRESH_COOKIE_MAX_AGE, isSecure)
+    getAdminCookieOptions(ADMIN_REFRESH_COOKIE_MAX_AGE, isSecure) as CookieOptions
   );
 }
 
 function clearAdminAuthCookies(req: Request, res: Response): void {
-  const isSecure = req.secure || req.header('x-forwarded-proto') === 'https';
-  const baseOptions = {
-    httpOnly: true,
-    secure: isSecure,
-    sameSite: (isSecure ? 'none' : 'lax') as 'none' | 'lax',
-    path: '/api/admin',
-  };
+  const isSecure = isSecureRequest(req);
+  const baseOptions = getAdminClearCookieOptions(isSecure) as CookieOptions;
   res.clearCookie(ADMIN_ACCESS_COOKIE, baseOptions);
   res.clearCookie(ADMIN_REFRESH_COOKIE, baseOptions);
 }

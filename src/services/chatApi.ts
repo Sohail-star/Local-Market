@@ -1,3 +1,5 @@
+import { refreshUserSessionOnce } from './authApi';
+
 export type ChatMessageType = 'TEXT' | 'VOICE' | 'IMAGE';
 
 export interface ChatParticipant {
@@ -77,18 +79,15 @@ async function chatFetch<T>(input: RequestInfo | URL, init?: RequestInit): Promi
       cache: 'no-store',
       headers: {
         'Content-Type': 'application/json',
+        'X-Requested-With': 'LocalMarket-Web',
         ...(init?.headers ?? {}),
       },
     });
 
   let res = await exec();
   if (res.status === 401) {
-    const refreshRes = await fetch('/api/auth/refresh', {
-      method: 'POST',
-      credentials: 'include',
-      cache: 'no-store',
-    });
-    if (refreshRes.ok) {
+    const refreshedUser = await refreshUserSessionOnce();
+    if (refreshedUser) {
       res = await exec();
     }
   }

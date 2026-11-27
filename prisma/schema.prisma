@@ -161,14 +161,24 @@ enum AdvertisementType {
   CATEGORY_BANNER
   SPONSORED_SECTION
   FEATURED_CAMPAIGN
+  GENERAL_ADVERTISEMENT
+  PRODUCT_PROMOTION
+  SERVICE_PROMOTION
+  BUSINESS_PROMOTION
+  SPONSORED_CATEGORY
+  SPECIAL_CAMPAIGN
 }
 
 enum AdvertisementPlacement {
   HOMEPAGE_TOP_CAROUSEL
   HOMEPAGE_PROMO_SECTION
+  HOMEPAGE_BETWEEN_PRODUCTS
   CATEGORY_PAGE
   MARKETPLACE_LISTING_SECTION
   SERVICES_SECTION
+  SEARCH_RESULTS_PAGE
+  PRODUCT_DETAILS_PAGE
+  SERVICE_DETAILS_PAGE
 }
 
 enum AdvertisementStatus {
@@ -180,6 +190,7 @@ enum AdvertisementStatus {
   PAUSED
   REJECTED
   EXPIRED
+  ARCHIVED
 }
 
 enum AdvertisementEventType {
@@ -859,51 +870,67 @@ model AbuseReport {
 // =============================================================================
 
 model Advertisement {
-  id              String                 @id @default(cuid())
-  title           String
-  description     String?
-  imageUrl        String
-  imageStorageKey String?
-  imageMimeType   String?
-  imageSizeBytes  Int?
-  type            AdvertisementType      @default(HOMEPAGE_MAIN_BANNER)
-  placement       AdvertisementPlacement @default(HOMEPAGE_TOP_CAROUSEL)
-  targetCategory  String?
-  destinationUrl  String
-  ctaText         String                 @default("Learn More")
-  startDate       DateTime
-  endDate         DateTime
-  priority        Int                    @default(10)
-  status          AdvertisementStatus    @default(DRAFT)
-  rejectionReason String?
-  createdById     String
-  approvedById    String?
-  approvedAt      DateTime?
-  createdAt       DateTime               @default(now())
-  updatedAt       DateTime               @updatedAt
+  id                      String                   @id @default(cuid())
+  title                   String
+  description             String?
+  fullDescription         String?
+  advertiserName          String?
+  advertiserContact       String?
+  imageUrl                String
+  imageStorageKey         String?
+  imageMimeType           String?
+  imageSizeBytes          Int?
+  mobileImageUrl          String?
+  mobileImageStorageKey   String?
+  type                    AdvertisementType        @default(GENERAL_ADVERTISEMENT)
+  placement               AdvertisementPlacement   @default(HOMEPAGE_TOP_CAROUSEL)
+  placements              AdvertisementPlacement[] @default([])
+  targetCategory          String?
+  targetAudiences         String[]                 @default(["ALL_VISITORS"])
+  targetCities            String[]                 @default([])
+  targetProvinces         String[]                 @default([])
+  targetProductCategories String[]                 @default([])
+  targetServiceCategories String[]                 @default([])
+  destinationUrl          String
+  ctaText                 String                   @default("Learn More")
+  startDate               DateTime
+  endDate                 DateTime
+  priority                Int                      @default(10)
+  sortOrder               Int                      @default(0)
+  status                  AdvertisementStatus      @default(DRAFT)
+  rejectionReason         String?
+  archivedAt              DateTime?
+  createdById             String
+  approvedById            String?
+  approvedAt              DateTime?
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
 
   createdBy  User                     @relation("AdvertisementCreator", fields: [createdById], references: [id], onDelete: Restrict)
   approvedBy User?                    @relation("AdvertisementApprover", fields: [approvedById], references: [id], onDelete: SetNull)
   analytics  AdvertisementAnalytics[]
 
   @@index([status, placement, startDate, endDate])
-  @@index([priority])
+  @@index([status, startDate, endDate])
+  @@index([priority, sortOrder])
   @@index([createdById])
   @@index([targetCategory])
   @@map("advertisements")
 }
 
 model AdvertisementAnalytics {
-  id              String                 @id @default(cuid())
+  id              String                  @id @default(cuid())
   advertisementId String
   eventType       AdvertisementEventType
+  placement       AdvertisementPlacement?
   visitorKey      String?
-  createdAt       DateTime               @default(now())
+  createdAt       DateTime                @default(now())
 
   advertisement Advertisement @relation(fields: [advertisementId], references: [id], onDelete: Cascade)
 
   @@index([advertisementId, eventType, createdAt])
   @@index([advertisementId, eventType, visitorKey, createdAt])
+  @@index([placement, eventType, createdAt])
   @@index([createdAt])
   @@map("advertisement_analytics")
 }

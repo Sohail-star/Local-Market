@@ -65,14 +65,22 @@ import {
 } from '../controllers/adminManagementController.ts';
 import {
   approveAdminAdvertisementHandler,
+  archiveAdminAdvertisementHandler,
   createAdminAdvertisementHandler,
   createAdvertisementSchema,
   deleteAdminAdvertisementHandler,
+  duplicateAdminAdvertisementHandler,
+  exportAdvertisementAnalyticsCsvHandler,
   getAdminAdvertisementByIdHandler,
   getAdvertisementAnalyticsHandler,
   listAdminAdvertisementsHandler,
+  pauseAdminAdvertisementHandler,
+  publishAdminAdvertisementHandler,
   rejectAdminAdvertisementHandler,
   rejectAdvertisementSchema,
+  resumeAdminAdvertisementHandler,
+  scheduleAdminAdvertisementHandler,
+  scheduleAdvertisementSchema,
   updateAdminAdvertisementHandler,
   updateAdminAdvertisementStatusHandler,
   updateAdvertisementSchema,
@@ -392,6 +400,13 @@ adminRoutes.get(
   getAdvertisementAnalyticsHandler
 );
 
+adminRoutes.get(
+  '/advertisements/analytics/export',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR', 'SUPPORT'),
+  requireAdminPermissions('admin:ads:analytics'),
+  exportAdvertisementAnalyticsCsvHandler
+);
+
 adminRoutes.post(
   '/advertisements/upload',
   requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
@@ -435,6 +450,48 @@ adminRoutes.post(
   requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
   requireAdminPermissions('admin:ads:approve'),
   approveAdminAdvertisementHandler
+);
+
+adminRoutes.post(
+  '/advertisements/:id/publish',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  requireAdminPermissions('admin:ads:approve'),
+  publishAdminAdvertisementHandler
+);
+
+adminRoutes.post(
+  '/advertisements/:id/pause',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN', 'MODERATOR'),
+  pauseAdminAdvertisementHandler
+);
+
+adminRoutes.post(
+  '/advertisements/:id/resume',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  requireAdminPermissions('admin:ads:approve'),
+  resumeAdminAdvertisementHandler
+);
+
+adminRoutes.post(
+  '/advertisements/:id/schedule',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  requireAdminPermissions('admin:ads:update'),
+  validateRequest({ body: scheduleAdvertisementSchema }),
+  scheduleAdminAdvertisementHandler
+);
+
+adminRoutes.post(
+  '/advertisements/:id/duplicate',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  requireAdminPermissions('admin:ads:create'),
+  duplicateAdminAdvertisementHandler
+);
+
+adminRoutes.post(
+  '/advertisements/:id/archive',
+  requireAdminRoles('SUPER_ADMIN', 'ADMIN'),
+  requireAdminPermissions('admin:ads:update'),
+  archiveAdminAdvertisementHandler
 );
 
 adminRoutes.post(
