@@ -72,6 +72,19 @@ enum ModerationStatus {
   REMOVED
 }
 
+enum LocationVisibility {
+  CITY_ONLY
+  AREA_ONLY
+  APPROXIMATE
+  EXACT
+}
+
+enum ServiceCoverageMode {
+  AT_MY_LOCATION
+  CUSTOMER_LOCATION
+  BOTH
+}
+
 enum FavoriteTargetType {
   PRODUCT
   SERVICE
@@ -375,6 +388,9 @@ model Product {
   latitude            Float?
   longitude           Float?
   mapAddress          String?
+  formattedAddress    String?
+  placeId             String?
+  locationVisibility  LocationVisibility @default(AREA_ONLY)
   sellerPhoneSnapshot String
   status              ProductStatus    @default(ACTIVE)
   moderationStatus    ModerationStatus @default(APPROVED)
@@ -397,6 +413,8 @@ model Product {
   @@index([status, moderationStatus, createdAt])
   @@index([categoryId, status])
   @@index([city, area, status])
+  @@index([province, city, status])
+  @@index([latitude, longitude])
   @@index([ownerId, status])
   @@index([price])
   @@map("products")
@@ -442,15 +460,20 @@ model Service {
   province         String
   city             String
   primaryArea      String
-  latitude         Float?
-  longitude        Float?
-  mapAddress       String?
-  status           ServiceStatus       @default(ACTIVE)
-  moderationStatus ModerationStatus    @default(APPROVED)
-  ratingAverage    Decimal             @default(0) @db.Decimal(3, 2)
-  reviewCount      Int                 @default(0)
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
+  latitude           Float?
+  longitude          Float?
+  mapAddress         String?
+  formattedAddress   String?
+  placeId            String?
+  locationVisibility LocationVisibility  @default(AREA_ONLY)
+  coverageMode       ServiceCoverageMode @default(CUSTOMER_LOCATION)
+  serviceRadiusKm    Int?                @default(15)
+  status             ServiceStatus       @default(ACTIVE)
+  moderationStatus   ModerationStatus    @default(APPROVED)
+  ratingAverage      Decimal             @default(0) @db.Decimal(3, 2)
+  reviewCount        Int                 @default(0)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
   provider User     @relation("ProviderServices", fields: [providerId], references: [id], onDelete: Cascade)
   category Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
@@ -465,6 +488,8 @@ model Service {
   @@index([status, moderationStatus, createdAt])
   @@index([categoryId, status])
   @@index([city, primaryArea, status])
+  @@index([province, city, status])
+  @@index([latitude, longitude])
   @@index([providerId, status])
   @@index([startingPrice])
   @@map("services")

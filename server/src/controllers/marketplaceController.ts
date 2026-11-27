@@ -1,18 +1,26 @@
 import crypto from 'node:crypto';
 import type {
   CategoryType,
+  LocationVisibility,
   Prisma,
   ProductBadge,
   ProductCondition,
   ProductStatus,
   ServiceAvailability,
+  ServiceCoverageMode,
   ServiceStatus,
 } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { getPrismaClient } from '../config/prisma.ts';
+import { USER_ACCESS_COOKIE, verifyUserAccessToken } from '../services/userAuthService.ts';
 import type { AuthenticatedRequest } from '../types/api.ts';
 import { AppError, sendSuccess } from '../utils/apiResponse.ts';
+import {
+  applyLocationPrivacy,
+  computeBoundingBox,
+  haversineDistanceKm,
+} from '../utils/geo.ts';
 
 function requireDb() {
   const prisma = getPrismaClient();
@@ -111,6 +119,46 @@ function normalizeServiceStatus(val?: string): ServiceStatus {
 
 function mapServiceStatusToUi(status: ServiceStatus): 'Active' | 'Paused' {
   return status === 'PAUSED' ? 'Paused' : 'Active';
+}
+
+function normalizeLocationVisibility(val?: string | null): LocationVisibility {
+  const upper = (val || 'AREA_ONLY').trim().toUpperCase();
+  if (upper === 'CITY_ONLY') return 'CITY_ONLY';
+  if (upper === 'APPROXIMATE') return 'APPROXIMATE';
+  if (upper === 'EXACT') return 'EXACT';
+  return 'AREA_ONLY';
+}
+
+function normalizeServiceCoverageMode(val?: string | null): ServiceCoverageMode {
+  const upper = (val || 'CUSTOMER_LOCATION').trim().toUpperCase();
+  if (upper === 'AT_MY_LOCATION') return 'AT_MY_LOCATION';
+  if (upper === 'BOTH') return 'BOTH';
+  return 'CUSTOMER_LOCATION';
+}
+
+function getOptionalAuthenticatedUserId(req: Request): string | null {
+  try {
+    const cookieToken = req.cookies?.[USER_ACCESS_COOKIE];
+    const authHeader = req.headers.authorization;
+    const rawToken =
+      typeof cookieToken === 'string' && cookieToken.trim()
+        ? cookieToken.trim()
+        : typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+          ? authHeader.slice(7).trim()
+          : '';
+    if (!rawToken) return null;
+    const decoded = verifyUserAccessToken(rawToken);
+    return decoded.sub || null;
+  } catch {
+    return null;
+  }
+}
+
+function parseOptionalCoord(raw: unknown, min: number, max: number): number | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < min || num > max) return null;
+  return num;
 }
 
 function deriveServiceGroupAndKey(categoryName: string): {
@@ -228,10 +276,37 @@ const productInclude = {
 
 type ProductWithRelations = Prisma.ProductGetPayload<{ include: typeof productInclude }>;
 
-function mapDbProductToDto(p: ProductWithRelations) {
+interface MapperLocationOptions {
+  isOwnerOrAdmin?: boolean;
+  buyerLat?: number | null;
+  buyerLng?: number | null;
+}
+
+function mapDbProductToDto(p: ProductWithRelations, options?: MapperLocationOptions) {
   const galleryImages = p.images.map((img) => img.url).filter(Boolean);
   const primaryImage =
     p.images.find((img) => img.isPrimary)?.url || galleryImages[0] || '';
+
+  const distanceKm =
+    typeof options?.buyerLat === 'number' &&
+    typeof options?.buyerLng === 'number' &&
+    typeof p.latitude === 'number' &&
+    typeof p.longitude === 'number'
+      ? haversineDistanceKm(options.buyerLat, options.buyerLng, p.latitude, p.longitude)
+      : null;
+
+  const masked = applyLocationPrivacy({
+    id: p.id,
+    city: p.city,
+    area: p.area,
+    latitude: p.latitude,
+    longitude: p.longitude,
+    mapAddress: p.mapAddress,
+    formattedAddress: p.formattedAddress,
+    placeId: p.placeId,
+    locationVisibility: p.locationVisibility,
+    includeExactPrivateFields: Boolean(options?.isOwnerOrAdmin),
+  });
 
   return {
     id: p.id,
@@ -247,16 +322,36 @@ function mapDbProductToDto(p: ProductWithRelations) {
     reviewCount: p.reviewCount,
     province: p.province,
     city: p.city,
-    area: p.area,
-    latitude: p.latitude,
-    longitude: p.longitude,
-    mapAddress: p.mapAddress,
+    area: masked.area,
+    latitude: masked.latitude,
+    longitude: masked.longitude,
+    mapAddress: masked.mapAddress,
+    formattedAddress: masked.formattedAddress,
+    placeId: masked.placeId,
+    locationVisibility: masked.locationVisibility,
+    approximateRadiusKm: masked.approximateRadiusKm,
+    distanceKm,
     sellerName: p.owner.fullName,
     sellerMemberSince: formatMemberSince(p.owner.createdAt),
     sellerVerified: p.owner.sellerVerified,
     sellerPhone: p.sellerPhoneSnapshot || p.owner.phone || '0300-0000000',
     description: p.description,
-    specs: p.specs.length > 0 ? p.specs : [`Condition: ${mapConditionToUi(p.condition)}`, `${p.area}, ${p.city}`],
+    specs: (() => {
+      const baseSpecs =
+        p.specs.length > 0
+          ? p.specs
+          : [`Condition: ${mapConditionToUi(p.condition)}`, `${masked.area}, ${p.city}`];
+      if (options?.isOwnerOrAdmin || p.locationVisibility !== 'CITY_ONLY') {
+        return baseSpecs;
+      }
+      return baseSpecs
+        .filter((item) => !item.toLowerCase().startsWith('area:'))
+        .map((item) =>
+          p.area && item.toLowerCase().includes(p.area.toLowerCase())
+            ? `${p.city}, ${p.province}`
+            : item
+        );
+    })(),
     image: primaryImage,
     galleryImages,
     stock: p.stock,
@@ -296,7 +391,7 @@ const serviceInclude = {
 
 type ServiceWithRelations = Prisma.ServiceGetPayload<{ include: typeof serviceInclude }>;
 
-function mapDbServiceToDto(s: ServiceWithRelations) {
+function mapDbServiceToDto(s: ServiceWithRelations, options?: MapperLocationOptions) {
   const derived = deriveServiceGroupAndKey(s.category.name);
   const areas =
     s.serviceAreas.length > 0
@@ -309,6 +404,27 @@ function mapDbServiceToDto(s: ServiceWithRelations) {
         ? [s.imageUrl]
         : [];
   const primaryImage = s.imageUrl || galleryImages[0] || '';
+
+  const distanceKm =
+    typeof options?.buyerLat === 'number' &&
+    typeof options?.buyerLng === 'number' &&
+    typeof s.latitude === 'number' &&
+    typeof s.longitude === 'number'
+      ? haversineDistanceKm(options.buyerLat, options.buyerLng, s.latitude, s.longitude)
+      : null;
+
+  const masked = applyLocationPrivacy({
+    id: s.id,
+    city: s.city,
+    area: s.primaryArea,
+    latitude: s.latitude,
+    longitude: s.longitude,
+    mapAddress: s.mapAddress,
+    formattedAddress: s.formattedAddress,
+    placeId: s.placeId,
+    locationVisibility: s.locationVisibility,
+    includeExactPrivateFields: Boolean(options?.isOwnerOrAdmin),
+  });
 
   return {
     id: s.id,
@@ -323,8 +439,8 @@ function mapDbServiceToDto(s: ServiceWithRelations) {
     reviewCount: s.reviewCount,
     province: s.province,
     city: s.city,
-    area: s.primaryArea,
-    serviceAreas: areas,
+    area: masked.area,
+    serviceAreas: s.locationVisibility === 'CITY_ONLY' && !options?.isOwnerOrAdmin ? [s.city] : areas,
     workingHours: s.workingHours,
     availability: mapAvailabilityToUi(s.availability),
     providerName: s.provider.fullName,
@@ -340,9 +456,16 @@ function mapDbServiceToDto(s: ServiceWithRelations) {
     sampleReviews: [],
     image: primaryImage,
     galleryImages,
-    latitude: s.latitude,
-    longitude: s.longitude,
-    mapAddress: s.mapAddress,
+    latitude: masked.latitude,
+    longitude: masked.longitude,
+    mapAddress: masked.mapAddress,
+    formattedAddress: masked.formattedAddress,
+    placeId: masked.placeId,
+    locationVisibility: masked.locationVisibility,
+    approximateRadiusKm: masked.approximateRadiusKm,
+    coverageMode: s.coverageMode,
+    serviceRadiusKm: s.serviceRadiusKm ?? 15,
+    distanceKm,
     ownerId: s.providerId,
     status: mapServiceStatusToUi(s.status),
     createdAt: s.createdAt,
@@ -353,6 +476,19 @@ function mapDbServiceToDto(s: ServiceWithRelations) {
 /* ------------------------------------------------------------------ */
 /* Validation Schemas                                                 */
 /* ------------------------------------------------------------------ */
+
+const locationVisibilitySchema = z.enum([
+  'CITY_ONLY',
+  'AREA_ONLY',
+  'APPROXIMATE',
+  'EXACT',
+]);
+
+const serviceCoverageModeSchema = z.enum([
+  'AT_MY_LOCATION',
+  'CUSTOMER_LOCATION',
+  'BOTH',
+]);
 
 export const createProductSchema = z.object({
   title: z.string().trim().min(2, 'Product title is required.').max(160),
@@ -370,6 +506,9 @@ export const createProductSchema = z.object({
   latitude: z.number().finite().min(-90).max(90).optional().nullable(),
   longitude: z.number().finite().min(-180).max(180).optional().nullable(),
   mapAddress: z.string().trim().max(300).optional().nullable(),
+  formattedAddress: z.string().trim().max(300).optional().nullable(),
+  placeId: z.string().trim().max(255).optional().nullable(),
+  locationVisibility: locationVisibilitySchema.optional().default('AREA_ONLY'),
   specs: z.array(z.string().trim().max(120)).max(15).optional(),
   deliveryEstimate: z.string().trim().max(160).optional(),
   sellerPhone: z.string().trim().max(30).optional(),
@@ -392,6 +531,9 @@ export const updateProductSchema = z.object({
   latitude: z.number().finite().min(-90).max(90).optional().nullable(),
   longitude: z.number().finite().min(-180).max(180).optional().nullable(),
   mapAddress: z.string().trim().max(300).optional().nullable(),
+  formattedAddress: z.string().trim().max(300).optional().nullable(),
+  placeId: z.string().trim().max(255).optional().nullable(),
+  locationVisibility: locationVisibilitySchema.optional(),
   specs: z.array(z.string().trim().max(120)).max(15).optional(),
   deliveryEstimate: z.string().trim().max(160).optional(),
   images: z.array(imageUrlSchema).min(1).max(8).optional(),
@@ -422,6 +564,11 @@ export const createServiceSchema = z.object({
   latitude: z.number().finite().min(-90).max(90).optional().nullable(),
   longitude: z.number().finite().min(-180).max(180).optional().nullable(),
   mapAddress: z.string().trim().max(300).optional().nullable(),
+  formattedAddress: z.string().trim().max(300).optional().nullable(),
+  placeId: z.string().trim().max(255).optional().nullable(),
+  locationVisibility: locationVisibilitySchema.optional().default('AREA_ONLY'),
+  coverageMode: serviceCoverageModeSchema.optional().default('CUSTOMER_LOCATION'),
+  serviceRadiusKm: z.coerce.number().int().min(1).max(200).optional().nullable().default(15),
   status: z.string().trim().optional().default('Active'),
   images: z.array(imageUrlSchema).min(1, 'Please upload at least one service photo.').max(8),
 });
@@ -447,6 +594,11 @@ export const updateServiceSchema = z.object({
   latitude: z.number().finite().min(-90).max(90).optional().nullable(),
   longitude: z.number().finite().min(-180).max(180).optional().nullable(),
   mapAddress: z.string().trim().max(300).optional().nullable(),
+  formattedAddress: z.string().trim().max(300).optional().nullable(),
+  placeId: z.string().trim().max(255).optional().nullable(),
+  locationVisibility: locationVisibilitySchema.optional(),
+  coverageMode: serviceCoverageModeSchema.optional(),
+  serviceRadiusKm: z.coerce.number().int().min(1).max(200).optional().nullable(),
   status: z.string().trim().optional(),
   images: z.array(imageUrlSchema).min(1).max(8).optional(),
 });
@@ -462,16 +614,29 @@ export async function listPublicProductsHandler(
 ): Promise<void> {
   try {
     const prisma = requireDb();
+    const province = typeof req.query.province === 'string' ? req.query.province.trim() : '';
     const city = typeof req.query.city === 'string' ? req.query.city.trim() : '';
     const area = typeof req.query.area === 'string' ? req.query.area.trim() : '';
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const sort = typeof req.query.sort === 'string' ? req.query.sort.trim() : 'newest';
+    const buyerLat = parseOptionalCoord(req.query.lat, -90, 90);
+    const buyerLng = parseOptionalCoord(req.query.lng, -180, 180);
+    const hasBuyerCoords = buyerLat !== null && buyerLng !== null;
+    const radiusKmRaw = Number(req.query.radiusKm);
+    const radiusKm =
+      hasBuyerCoords && Number.isFinite(radiusKmRaw) && radiusKmRaw > 0
+        ? Math.min(radiusKmRaw, 500)
+        : null;
 
     const where: Prisma.ProductWhereInput = {
       status: 'ACTIVE',
       moderationStatus: 'APPROVED',
     };
 
+    if (province && province !== 'All Provinces') {
+      where.province = { equals: province, mode: 'insensitive' };
+    }
     if (city && city !== 'All Cities') {
       where.city = { equals: city, mode: 'insensitive' };
     }
@@ -495,15 +660,55 @@ export async function listPublicProductsHandler(
       ];
     }
 
+    if (hasBuyerCoords && radiusKm !== null) {
+      const box = computeBoundingBox(buyerLat, buyerLng, radiusKm);
+      where.latitude = { gte: box.minLat, lte: box.maxLat };
+      where.longitude = { gte: box.minLng, lte: box.maxLng };
+    }
+
+    let orderBy: Prisma.ProductOrderByWithRelationInput = { createdAt: 'desc' };
+    if (sort === 'price-asc') orderBy = { price: 'asc' };
+    else if (sort === 'price-desc') orderBy = { price: 'desc' };
+    else if (sort === 'rating') orderBy = { ratingAverage: 'desc' };
+
     const rows = await prisma.product.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
-      take: 200,
+      orderBy,
+      take: 250,
       include: productInclude,
     });
 
+    const filteredRows =
+      hasBuyerCoords && radiusKm !== null
+        ? rows.filter(
+            (p) =>
+              typeof p.latitude === 'number' &&
+              typeof p.longitude === 'number' &&
+              haversineDistanceKm(buyerLat, buyerLng, p.latitude, p.longitude) <= radiusKm
+          )
+        : rows;
+
+    let dtos = filteredRows.map((p) =>
+      mapDbProductToDto(p, {
+        isOwnerOrAdmin: false,
+        buyerLat,
+        buyerLng,
+      })
+    );
+
+    if (hasBuyerCoords && sort === 'nearest') {
+      dtos = [...dtos].sort((a, b) => {
+        if (a.distanceKm !== null && b.distanceKm !== null) {
+          return a.distanceKm - b.distanceKm;
+        }
+        if (a.distanceKm !== null) return -1;
+        if (b.distanceKm !== null) return 1;
+        return 0;
+      });
+    }
+
     sendSuccess(res, 200, 'Products fetched successfully.', {
-      products: rows.map(mapDbProductToDto),
+      products: dtos,
     });
   } catch (err) {
     next(err);
@@ -518,6 +723,9 @@ export async function getProductByIdHandler(
   try {
     const prisma = requireDb();
     const idOrSlug = String(req.params.id);
+    const viewerUserId = getOptionalAuthenticatedUserId(req);
+    const buyerLat = parseOptionalCoord(req.query.lat, -90, 90);
+    const buyerLng = parseOptionalCoord(req.query.lng, -180, 180);
 
     const row = await prisma.product.findFirst({
       where: {
@@ -532,7 +740,11 @@ export async function getProductByIdHandler(
     }
 
     sendSuccess(res, 200, 'Product retrieved.', {
-      product: mapDbProductToDto(row),
+      product: mapDbProductToDto(row, {
+        isOwnerOrAdmin: Boolean(viewerUserId && viewerUserId === row.ownerId),
+        buyerLat,
+        buyerLng,
+      }),
     });
   } catch (err) {
     next(err);
@@ -558,7 +770,7 @@ export async function listSellerDashboardProductsHandler(
     });
 
     sendSuccess(res, 200, 'Seller products loaded from PostgreSQL.', {
-      products: rows.map(mapDbProductToDto),
+      products: rows.map((row) => mapDbProductToDto(row, { isOwnerOrAdmin: true })),
     });
   } catch (err) {
     next(err);
@@ -601,13 +813,16 @@ export async function createProductHandler(
 
       const conditionEnum = normalizeProductCondition(body.condition);
       const statusEnum = normalizeProductStatus(body.status);
+      const visibilityEnum = normalizeLocationVisibility(body.locationVisibility);
+      const publicLocationText =
+        visibilityEnum === 'CITY_ONLY' ? body.city.trim() : `${body.area.trim()}, ${body.city.trim()}`;
       const description =
         body.description.trim() ||
-        `Listed by ${owner.fullName} in ${body.area}, ${body.city}.`;
+        `Listed by ${owner.fullName} in ${publicLocationText}.`;
       const specs =
         body.specs && body.specs.length > 0
           ? body.specs
-          : [`Condition: ${mapConditionToUi(conditionEnum)}`, `${body.area}, ${body.city}`, 'Local Pickup / COD'];
+          : [`Condition: ${mapConditionToUi(conditionEnum)}`, publicLocationText, 'Local Pickup / COD'];
 
       return tx.product.create({
         data: {
@@ -629,7 +844,10 @@ export async function createProductHandler(
           area: body.area.trim(),
           latitude: body.latitude ?? null,
           longitude: body.longitude ?? null,
-          mapAddress: body.mapAddress?.trim() || null,
+          mapAddress: body.formattedAddress?.trim() || body.mapAddress?.trim() || null,
+          formattedAddress: body.formattedAddress?.trim() || body.mapAddress?.trim() || null,
+          placeId: body.placeId?.trim() || null,
+          locationVisibility: normalizeLocationVisibility(body.locationVisibility),
           sellerPhoneSnapshot: body.sellerPhone?.trim() || owner.phone || '0300-0000000',
           status: statusEnum === 'REMOVED' ? 'ACTIVE' : statusEnum,
           moderationStatus: 'APPROVED',
@@ -647,7 +865,7 @@ export async function createProductHandler(
     });
 
     sendSuccess(res, 201, 'Product published and saved to database.', {
-      product: mapDbProductToDto(created),
+      product: mapDbProductToDto(created, { isOwnerOrAdmin: true }),
     });
   } catch (err) {
     next(err);
@@ -718,7 +936,16 @@ export async function updateProductHandler(
           ...(body.area !== undefined ? { area: body.area.trim() } : {}),
           ...(body.latitude !== undefined ? { latitude: body.latitude } : {}),
           ...(body.longitude !== undefined ? { longitude: body.longitude } : {}),
-          ...(body.mapAddress !== undefined ? { mapAddress: body.mapAddress?.trim() || null } : {}),
+          ...(body.formattedAddress !== undefined || body.mapAddress !== undefined
+            ? {
+                mapAddress: body.formattedAddress?.trim() || body.mapAddress?.trim() || null,
+                formattedAddress: body.formattedAddress?.trim() || body.mapAddress?.trim() || null,
+              }
+            : {}),
+          ...(body.placeId !== undefined ? { placeId: body.placeId?.trim() || null } : {}),
+          ...(body.locationVisibility !== undefined
+            ? { locationVisibility: normalizeLocationVisibility(body.locationVisibility) }
+            : {}),
           ...(body.specs !== undefined ? { specs: body.specs } : {}),
           ...(body.deliveryEstimate !== undefined ? { deliveryEstimate: body.deliveryEstimate.trim() } : {}),
         },
@@ -727,7 +954,7 @@ export async function updateProductHandler(
     });
 
     sendSuccess(res, 200, 'Product updated successfully.', {
-      product: mapDbProductToDto(updated),
+      product: mapDbProductToDto(updated, { isOwnerOrAdmin: true }),
     });
   } catch (err) {
     next(err);
@@ -777,18 +1004,36 @@ export async function listPublicServicesHandler(
 ): Promise<void> {
   try {
     const prisma = requireDb();
+    const province = typeof req.query.province === 'string' ? req.query.province.trim() : '';
     const city = typeof req.query.city === 'string' ? req.query.city.trim() : '';
     const area = typeof req.query.area === 'string' ? req.query.area.trim() : '';
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+    const coverageMode =
+      typeof req.query.coverageMode === 'string' ? req.query.coverageMode.trim().toUpperCase() : '';
+    const sort = typeof req.query.sort === 'string' ? req.query.sort.trim() : 'newest';
+    const buyerLat = parseOptionalCoord(req.query.lat, -90, 90);
+    const buyerLng = parseOptionalCoord(req.query.lng, -180, 180);
+    const hasBuyerCoords = buyerLat !== null && buyerLng !== null;
+    const radiusKmRaw = Number(req.query.radiusKm);
+    const radiusKm =
+      hasBuyerCoords && Number.isFinite(radiusKmRaw) && radiusKmRaw > 0
+        ? Math.min(radiusKmRaw, 500)
+        : null;
 
     const where: Prisma.ServiceWhereInput = {
       status: 'ACTIVE',
       moderationStatus: 'APPROVED',
     };
 
+    if (province && province !== 'All Provinces') {
+      where.province = { equals: province, mode: 'insensitive' };
+    }
     if (city && city !== 'All Cities') {
       where.city = { equals: city, mode: 'insensitive' };
+    }
+    if (coverageMode === 'AT_MY_LOCATION' || coverageMode === 'CUSTOMER_LOCATION' || coverageMode === 'BOTH') {
+      where.coverageMode = coverageMode;
     }
     if (area && area !== 'All Areas') {
       where.OR = [
@@ -817,15 +1062,54 @@ export async function listPublicServicesHandler(
       ];
     }
 
+    if (hasBuyerCoords && radiusKm !== null) {
+      const box = computeBoundingBox(buyerLat, buyerLng, radiusKm);
+      where.latitude = { gte: box.minLat, lte: box.maxLat };
+      where.longitude = { gte: box.minLng, lte: box.maxLng };
+    }
+
+    let orderBy: Prisma.ServiceOrderByWithRelationInput = { createdAt: 'desc' };
+    if (sort === 'price-asc') orderBy = { startingPrice: 'asc' };
+    else if (sort === 'rating') orderBy = { ratingAverage: 'desc' };
+
     const rows = await prisma.service.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
-      take: 200,
+      orderBy,
+      take: 250,
       include: serviceInclude,
     });
 
+    const filteredRows =
+      hasBuyerCoords && radiusKm !== null
+        ? rows.filter(
+            (s) =>
+              typeof s.latitude === 'number' &&
+              typeof s.longitude === 'number' &&
+              haversineDistanceKm(buyerLat, buyerLng, s.latitude, s.longitude) <= radiusKm
+          )
+        : rows;
+
+    let dtos = filteredRows.map((s) =>
+      mapDbServiceToDto(s, {
+        isOwnerOrAdmin: false,
+        buyerLat,
+        buyerLng,
+      })
+    );
+
+    if (hasBuyerCoords && sort === 'nearest') {
+      dtos = [...dtos].sort((a, b) => {
+        if (a.distanceKm !== null && b.distanceKm !== null) {
+          return a.distanceKm - b.distanceKm;
+        }
+        if (a.distanceKm !== null) return -1;
+        if (b.distanceKm !== null) return 1;
+        return 0;
+      });
+    }
+
     sendSuccess(res, 200, 'Services fetched successfully.', {
-      services: rows.map(mapDbServiceToDto),
+      services: dtos,
     });
   } catch (err) {
     next(err);
@@ -840,6 +1124,9 @@ export async function getServiceByIdHandler(
   try {
     const prisma = requireDb();
     const idOrSlug = String(req.params.id);
+    const viewerUserId = getOptionalAuthenticatedUserId(req);
+    const buyerLat = parseOptionalCoord(req.query.lat, -90, 90);
+    const buyerLng = parseOptionalCoord(req.query.lng, -180, 180);
 
     const row = await prisma.service.findFirst({
       where: {
@@ -854,7 +1141,11 @@ export async function getServiceByIdHandler(
     }
 
     sendSuccess(res, 200, 'Service retrieved.', {
-      service: mapDbServiceToDto(row),
+      service: mapDbServiceToDto(row, {
+        isOwnerOrAdmin: Boolean(viewerUserId && viewerUserId === row.providerId),
+        buyerLat,
+        buyerLng,
+      }),
     });
   } catch (err) {
     next(err);
@@ -880,7 +1171,7 @@ export async function listProviderDashboardServicesHandler(
     });
 
     sendSuccess(res, 200, 'Provider services loaded from PostgreSQL.', {
-      services: rows.map(mapDbServiceToDto),
+      services: rows.map((row) => mapDbServiceToDto(row, { isOwnerOrAdmin: true })),
     });
   } catch (err) {
     next(err);
@@ -963,7 +1254,12 @@ export async function createServiceHandler(
           primaryArea,
           latitude: body.latitude ?? null,
           longitude: body.longitude ?? null,
-          mapAddress: body.mapAddress?.trim() || null,
+          mapAddress: body.formattedAddress?.trim() || body.mapAddress?.trim() || null,
+          formattedAddress: body.formattedAddress?.trim() || body.mapAddress?.trim() || null,
+          placeId: body.placeId?.trim() || null,
+          locationVisibility: normalizeLocationVisibility(body.locationVisibility),
+          coverageMode: normalizeServiceCoverageMode(body.coverageMode),
+          serviceRadiusKm: body.serviceRadiusKm ?? 15,
           status: statusEnum === 'REMOVED' ? 'ACTIVE' : statusEnum,
           moderationStatus: 'APPROVED',
           serviceAreas: {
@@ -980,7 +1276,7 @@ export async function createServiceHandler(
     });
 
     sendSuccess(res, 201, 'Service published and saved to database.', {
-      service: mapDbServiceToDto(created),
+      service: mapDbServiceToDto(created, { isOwnerOrAdmin: true }),
     });
   } catch (err) {
     next(err);
@@ -1074,7 +1370,20 @@ export async function updateServiceHandler(
           primaryArea: nextPrimaryArea,
           ...(body.latitude !== undefined ? { latitude: body.latitude } : {}),
           ...(body.longitude !== undefined ? { longitude: body.longitude } : {}),
-          ...(body.mapAddress !== undefined ? { mapAddress: body.mapAddress?.trim() || null } : {}),
+          ...(body.formattedAddress !== undefined || body.mapAddress !== undefined
+            ? {
+                mapAddress: body.formattedAddress?.trim() || body.mapAddress?.trim() || null,
+                formattedAddress: body.formattedAddress?.trim() || body.mapAddress?.trim() || null,
+              }
+            : {}),
+          ...(body.placeId !== undefined ? { placeId: body.placeId?.trim() || null } : {}),
+          ...(body.locationVisibility !== undefined
+            ? { locationVisibility: normalizeLocationVisibility(body.locationVisibility) }
+            : {}),
+          ...(body.coverageMode !== undefined
+            ? { coverageMode: normalizeServiceCoverageMode(body.coverageMode) }
+            : {}),
+          ...(body.serviceRadiusKm !== undefined ? { serviceRadiusKm: body.serviceRadiusKm } : {}),
           ...(body.status !== undefined ? { status: nextStatus === 'REMOVED' ? existing.status : nextStatus } : {}),
         },
         include: serviceInclude,
@@ -1082,7 +1391,7 @@ export async function updateServiceHandler(
     });
 
     sendSuccess(res, 200, 'Service updated successfully.', {
-      service: mapDbServiceToDto(updated),
+      service: mapDbServiceToDto(updated, { isOwnerOrAdmin: true }),
     });
   } catch (err) {
     next(err);

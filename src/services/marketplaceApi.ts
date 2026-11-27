@@ -1,9 +1,15 @@
-import type { Product, ServiceItem } from '../types/marketplace';
+import type {
+  LocationVisibility,
+  Product,
+  ServiceCoverageMode,
+  ServiceItem,
+} from '../types/marketplace';
 import { notifyUserSessionExpired, refreshUserSessionOnce } from './authApi';
 
 interface ApiEnvelope<T> {
   success: boolean;
   message: string;
+  quotaExceeded?: boolean;
   data?: T;
   errors?: { field?: string; message: string }[];
 }
@@ -60,6 +66,61 @@ function formatApiError(body: ApiEnvelope<unknown>, fallback: string): string {
 }
 
 /* ------------------------------------------------------------------ */
+/* Location & Reverse Geocoding API                                   */
+/* ------------------------------------------------------------------ */
+
+export interface ReverseGeocodeResult {
+  latitude: number;
+  longitude: number;
+  formattedAddress: string;
+  placeId: string | null;
+  province: string;
+  city: string;
+  area: string;
+  source: 'google-geocoding' | 'local-fallback' | 'coordinate-fallback';
+}
+
+export async function apiReverseGeocodeLocation(
+  lat: number,
+  lng: number
+): Promise<ReverseGeocodeResult> {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lng: String(lng),
+  });
+  const res = await fetch(`/api/locations/reverse-geocode?${params.toString()}`, {
+    method: 'GET',
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  const body = await parseEnvelope<ReverseGeocodeResult>(res);
+
+  if (res.status === 429 || body.quotaExceeded) {
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+    throw new Error(
+      body.message || 'Maps quota limit reached for address lookup. Coordinates are still captured.'
+    );
+  }
+
+  if (!res.ok || !body.success || !body.data) {
+    throw new Error(formatApiError(body, 'Unable to resolve address for selected coordinates.'));
+  }
+
+  return body.data;
+}
+
+export interface NearbyQueryParams {
+  lat?: number | null;
+  lng?: number | null;
+  radiusKm?: number | null;
+  sort?: string;
+  city?: string;
+  area?: string;
+  province?: string;
+  coverageMode?: ServiceCoverageMode;
+}
+
+/* ------------------------------------------------------------------ */
 /* Products API (PostgreSQL-backed)                                   */
 /* ------------------------------------------------------------------ */
 
@@ -77,14 +138,31 @@ export interface SaveProductPayload {
   latitude?: number | null;
   longitude?: number | null;
   mapAddress?: string | null;
+  formattedAddress?: string | null;
+  placeId?: string | null;
+  locationVisibility?: LocationVisibility;
   specs?: string[];
   deliveryEstimate?: string;
   sellerPhone?: string;
   images: string[];
 }
 
-export async function apiFetchPublicProducts(): Promise<Product[]> {
-  const res = await fetch('/api/products', {
+export async function apiFetchPublicProducts(query?: NearbyQueryParams): Promise<Product[]> {
+  const params = new URLSearchParams();
+  if (typeof query?.lat === 'number' && typeof query?.lng === 'number') {
+    params.set('lat', String(query.lat));
+    params.set('lng', String(query.lng));
+  }
+  if (typeof query?.radiusKm === 'number' && query.radiusKm > 0) {
+    params.set('radiusKm', String(query.radiusKm));
+  }
+  if (query?.sort) params.set('sort', query.sort);
+  if (query?.city && query.city !== 'All Cities') params.set('city', query.city);
+  if (query?.area && query.area !== 'All Areas') params.set('area', query.area);
+  if (query?.province && query.province !== 'All Provinces') params.set('province', query.province);
+
+  const qs = params.toString();
+  const res = await fetch(`/api/products${qs ? `?${qs}` : ''}`, {
     method: 'GET',
     credentials: 'include',
     cache: 'no-store',
@@ -96,8 +174,17 @@ export async function apiFetchPublicProducts(): Promise<Product[]> {
   return body.data.products;
 }
 
-export async function apiFetchProductById(productId: string): Promise<Product | null> {
-  const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
+export async function apiFetchProductById(
+  productId: string,
+  coords?: { lat?: number | null; lng?: number | null }
+): Promise<Product | null> {
+  const params = new URLSearchParams();
+  if (typeof coords?.lat === 'number' && typeof coords?.lng === 'number') {
+    params.set('lat', String(coords.lat));
+    params.set('lng', String(coords.lng));
+  }
+  const qs = params.toString();
+  const res = await fetch(`/api/products/${encodeURIComponent(productId)}${qs ? `?${qs}` : ''}`, {
     method: 'GET',
     credentials: 'include',
     cache: 'no-store',
@@ -185,12 +272,32 @@ export interface SaveServicePayload {
   latitude?: number | null;
   longitude?: number | null;
   mapAddress?: string | null;
+  formattedAddress?: string | null;
+  placeId?: string | null;
+  locationVisibility?: LocationVisibility;
+  coverageMode?: ServiceCoverageMode;
+  serviceRadiusKm?: number | null;
   status?: 'Active' | 'Paused';
   images: string[];
 }
 
-export async function apiFetchPublicServices(): Promise<ServiceItem[]> {
-  const res = await fetch('/api/services', {
+export async function apiFetchPublicServices(query?: NearbyQueryParams): Promise<ServiceItem[]> {
+  const params = new URLSearchParams();
+  if (typeof query?.lat === 'number' && typeof query?.lng === 'number') {
+    params.set('lat', String(query.lat));
+    params.set('lng', String(query.lng));
+  }
+  if (typeof query?.radiusKm === 'number' && query.radiusKm > 0) {
+    params.set('radiusKm', String(query.radiusKm));
+  }
+  if (query?.sort) params.set('sort', query.sort);
+  if (query?.city && query.city !== 'All Cities') params.set('city', query.city);
+  if (query?.area && query.area !== 'All Areas') params.set('area', query.area);
+  if (query?.province && query.province !== 'All Provinces') params.set('province', query.province);
+  if (query?.coverageMode) params.set('coverageMode', query.coverageMode);
+
+  const qs = params.toString();
+  const res = await fetch(`/api/services${qs ? `?${qs}` : ''}`, {
     method: 'GET',
     credentials: 'include',
     cache: 'no-store',
@@ -202,8 +309,17 @@ export async function apiFetchPublicServices(): Promise<ServiceItem[]> {
   return body.data.services;
 }
 
-export async function apiFetchServiceById(serviceId: string): Promise<ServiceItem | null> {
-  const res = await fetch(`/api/services/${encodeURIComponent(serviceId)}`, {
+export async function apiFetchServiceById(
+  serviceId: string,
+  coords?: { lat?: number | null; lng?: number | null }
+): Promise<ServiceItem | null> {
+  const params = new URLSearchParams();
+  if (typeof coords?.lat === 'number' && typeof coords?.lng === 'number') {
+    params.set('lat', String(coords.lat));
+    params.set('lng', String(coords.lng));
+  }
+  const qs = params.toString();
+  const res = await fetch(`/api/services/${encodeURIComponent(serviceId)}${qs ? `?${qs}` : ''}`, {
     method: 'GET',
     credentials: 'include',
     cache: 'no-store',

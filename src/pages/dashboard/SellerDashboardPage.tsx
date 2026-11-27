@@ -13,14 +13,18 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { LocationSelector } from '../../components/LocationSelector';
+import {
+  LocationFieldValue,
+  LocationPickerField,
+} from '../../components/maps/LocationPickerField';
 import { SmartImage } from '../../components/SmartImage';
 import { StatusBadge } from '../../components/StatusBadge';
-import { ProvinceName, getProvinceForCity } from '../../data/locations';
+import { getProvinceForCity } from '../../data/locations';
 import { CITY_NEIGHBORHOODS } from '../../data/marketplaceData';
 import {
   CityName,
   ListingStatus,
+  LocationVisibility,
   MarketplaceEnquiry,
   Product,
   ProductCategoryName,
@@ -70,6 +74,17 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const makeDefaultLocation = (): LocationFieldValue => ({
+    province: getProvinceForCity(user.city),
+    city: user.city,
+    area: user.area,
+    latitude: null,
+    longitude: null,
+    formattedAddress: null,
+    placeId: null,
+    locationVisibility: 'AREA_ONLY',
+  });
+
   // Form state
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ProductCategoryName>('Mobiles');
@@ -77,9 +92,7 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('');
   const [listingStatus, setListingStatus] = useState<ListingStatus>('Active');
-  const [province, setProvince] = useState<ProvinceName>(() => getProvinceForCity(user.city));
-  const [city, setCity] = useState<CityName>(user.city);
-  const [area, setArea] = useState<string>(user.area);
+  const [locationField, setLocationField] = useState<LocationFieldValue>(makeDefaultLocation);
   const [description, setDescription] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
@@ -102,9 +115,16 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
       setPrice('');
       setStock('');
       setListingStatus('Active');
-      setProvince(getProvinceForCity(user.city));
-      setCity(user.city);
-      setArea(user.area);
+      setLocationField({
+        province: getProvinceForCity(user.city),
+        city: user.city,
+        area: user.area,
+        latitude: null,
+        longitude: null,
+        formattedAddress: null,
+        placeId: null,
+        locationVisibility: 'AREA_ONLY',
+      });
       setDescription('');
       setImages([]);
       setFormError(null);
@@ -159,9 +179,7 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
     setPrice('');
     setStock('');
     setListingStatus('Active');
-    setProvince(getProvinceForCity(user.city));
-    setCity(user.city);
-    setArea(user.area);
+    setLocationField(makeDefaultLocation());
     setDescription('');
     setImages([]);
     setFormError(null);
@@ -176,9 +194,17 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
     setPrice(String(product.price));
     setStock(String(product.stock));
     setListingStatus(product.status ?? 'Active');
-    setProvince((product.province as ProvinceName) || getProvinceForCity(product.city));
-    setCity(product.city);
-    setArea(product.area);
+    setLocationField({
+      province:
+        (product.province as LocationFieldValue['province']) || getProvinceForCity(product.city),
+      city: product.city,
+      area: product.area,
+      latitude: product.latitude ?? null,
+      longitude: product.longitude ?? null,
+      formattedAddress: product.formattedAddress ?? product.mapAddress ?? null,
+      placeId: product.placeId ?? null,
+      locationVisibility: (product.locationVisibility as LocationVisibility) || 'AREA_ONLY',
+    });
     setDescription(product.description);
     setImages(
       product.galleryImages && product.galleryImages.length > 0
@@ -236,13 +262,15 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
     }
 
     const resolvedCity: Exclude<CityName, 'All Cities'> =
-      city === 'All Cities' ? user.city : city;
+      locationField.city === 'All Cities' ? user.city : locationField.city;
     const resolvedArea =
-      area === 'All Areas'
+      locationField.area === 'All Areas' || !locationField.area.trim()
         ? (CITY_NEIGHBORHOODS[resolvedCity] || [user.area])[0]
-        : area;
+        : locationField.area;
     const resolvedProvince =
-      province === 'All Provinces' ? getProvinceForCity(resolvedCity) : province;
+      locationField.province === 'All Provinces'
+        ? getProvinceForCity(resolvedCity)
+        : locationField.province;
     const primaryImage = images[0];
 
     setSubmitting(true);
@@ -264,6 +292,12 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
             province: resolvedProvince,
             city: resolvedCity,
             area: resolvedArea,
+            latitude: locationField.latitude,
+            longitude: locationField.longitude,
+            mapAddress: locationField.formattedAddress,
+            formattedAddress: locationField.formattedAddress,
+            placeId: locationField.placeId,
+            locationVisibility: locationField.locationVisibility,
             description: description.trim() || existing.description,
             image: primaryImage,
             galleryImages: images,
@@ -282,14 +316,30 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
           province: resolvedProvince,
           city: resolvedCity,
           area: resolvedArea,
+          latitude: locationField.latitude,
+          longitude: locationField.longitude,
+          mapAddress: locationField.formattedAddress,
+          formattedAddress: locationField.formattedAddress,
+          placeId: locationField.placeId,
+          locationVisibility: locationField.locationVisibility,
           sellerName: user.name,
           sellerMemberSince: user.memberSince,
           sellerVerified: true,
           sellerPhone: user.phone,
           description:
             description.trim() ||
-            `Listed by ${user.name} in ${resolvedArea}, ${resolvedCity}.`,
-          specs: [`Condition: ${condition}`, `${resolvedArea}, ${resolvedCity}`, 'Local Pickup / COD'],
+            `Listed by ${user.name} in ${
+              locationField.locationVisibility === 'CITY_ONLY'
+                ? resolvedCity
+                : `${resolvedArea}, ${resolvedCity}`
+            }.`,
+          specs: [
+            `Condition: ${condition}`,
+            locationField.locationVisibility === 'CITY_ONLY'
+              ? resolvedCity
+              : `${resolvedArea}, ${resolvedCity}`,
+            'Local Pickup / COD',
+          ],
           image: primaryImage,
           galleryImages: images,
           stock: Math.max(1, Math.floor(numericStock)),
@@ -513,18 +563,11 @@ export const SellerDashboardPage: React.FC<SellerDashboardPageProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#FFF9ED] border border-[#EADBC2] p-3.5 space-y-2">
-              <p className="text-xs font-bold text-[#382619]">Product Location</p>
-              <LocationSelector
-                compact={true}
-                province={province}
-                onProvinceChange={setProvince}
-                city={city}
-                onCityChange={(c) => setCity(c as CityName)}
-                area={area}
-                onAreaChange={setArea}
-              />
-            </div>
+            <LocationPickerField
+              heading="Product Location"
+              value={locationField}
+              onChange={setLocationField}
+            />
 
             {/* Product Images Upload */}
             <div className="space-y-2">

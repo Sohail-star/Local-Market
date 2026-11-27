@@ -9,18 +9,22 @@ import {
   Wrench,
 } from 'lucide-react';
 import { LocationSelector } from '../components/LocationSelector';
+import { BuyerLocationBar } from '../components/maps/BuyerLocationBar';
 import { ServiceCard } from '../components/ServiceCard';
 import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { ProvinceName, getProvinceForCity } from '../data/locations';
 import { ALL_SERVICE_CATEGORIES } from '../data/marketplaceData';
 import { deriveVisitorAudiences } from '../services/advertisementApi';
 import {
+  BuyerPreferredLocation,
   CityName,
   ServiceAvailability,
   ServiceCategoryLabel,
+  ServiceCoverageMode,
   ServiceItem,
   UserAccount,
 } from '../types/marketplace';
+import { getCityCenterCoords, haversineKm } from '../utils/locationUtils';
 
 interface ServicesPageProps {
   services: ServiceItem[];
@@ -33,9 +37,12 @@ interface ServicesPageProps {
   onContactService: (service: ServiceItem) => void;
   onOpenProviderModal: () => void;
   user?: UserAccount | null;
+  buyerLocation?: BuyerPreferredLocation | null;
+  onChangeBuyerLocation?: (loc: BuyerPreferredLocation | null) => void;
 }
 
 const PAGE_SIZE = 8;
+type ServiceSortOption = 'featured' | 'nearest' | 'price-asc' | 'rating';
 
 export const ServicesPage: React.FC<ServicesPageProps> = ({
   services,
@@ -48,6 +55,8 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
   onContactService,
   onOpenProviderModal,
   user,
+  buyerLocation = null,
+  onChangeBuyerLocation,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategoryLabel | 'All'>('All');
@@ -61,6 +70,10 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
   const [minRating, setMinRating] = useState<number>(0);
   const [minExperience, setMinExperience] = useState<number>(0);
   const [availability, setAvailability] = useState<ServiceAvailability | 'All'>('All');
+  const [coverageMode, setCoverageMode] = useState<ServiceCoverageMode | 'All'>('All');
+  const [sortBy, setSortBy] = useState<ServiceSortOption>(() =>
+    buyerLocation ? 'nearest' : 'featured'
+  );
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
@@ -68,14 +81,42 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
     void onRefreshServices?.();
   }, [onRefreshServices]);
 
+  const handleBuyerLocationUpdate = (loc: BuyerPreferredLocation | null) => {
+    onChangeBuyerLocation?.(loc);
+    if (loc) {
+      setProvince('All Provinces');
+      onSelectCity('All Cities');
+      setArea('All Areas');
+      setSortBy('nearest');
+    } else if (sortBy === 'nearest') {
+      setSortBy('featured');
+    }
+  };
+
   const filteredServices = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return services.filter((s) => {
+    const matched = services.filter((s) => {
       const catOk = selectedCategory === 'All' || s.categoryName === selectedCategory;
       const provOk = province === 'All Provinces' || s.province === province;
       const cityOk = selectedCity === 'All Cities' || s.city === selectedCity;
       const areaOk =
         area === 'All Areas' || s.area === area || s.serviceAreas.includes(area);
+
+      let radiusOk = true;
+      if (buyerLocation && typeof buyerLocation.radiusKm === 'number' && buyerLocation.radiusKm > 0) {
+        if (typeof s.distanceKm === 'number') {
+          radiusOk = s.distanceKm <= buyerLocation.radiusKm;
+        } else {
+          const fallbackCityCenter = getCityCenterCoords(s.city);
+          const approxDist = haversineKm(
+            buyerLocation.latitude,
+            buyerLocation.longitude,
+            fallbackCityCenter.lat,
+            fallbackCityCenter.lng
+          );
+          radiusOk = s.city === buyerLocation.city || approxDist <= buyerLocation.radiusKm;
+        }
+      }
 
       let priceOk = true;
       if (priceRange === 'under-500') priceOk = s.startingPrice < 500;
@@ -86,6 +127,10 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
       const ratingOk = s.rating >= minRating;
       const expOk = s.experienceYears >= minExperience;
       const availOk = availability === 'All' || s.availability === availability;
+      const covOk =
+        coverageMode === 'All' ||
+        s.coverageMode === coverageMode ||
+        (coverageMode !== 'AT_MY_LOCATION' && s.coverageMode === 'BOTH');
 
       const qOk =
         !q ||
@@ -100,13 +145,30 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
         provOk &&
         cityOk &&
         areaOk &&
+        radiusOk &&
         priceOk &&
         ratingOk &&
         expOk &&
         availOk &&
+        covOk &&
         qOk
       );
     });
+
+    if (sortBy === 'nearest') {
+      return [...matched].sort((a, b) => {
+        const da = typeof a.distanceKm === 'number' ? a.distanceKm : Number.POSITIVE_INFINITY;
+        const db = typeof b.distanceKm === 'number' ? b.distanceKm : Number.POSITIVE_INFINITY;
+        return da - db;
+      });
+    }
+    if (sortBy === 'price-asc') {
+      return [...matched].sort((a, b) => a.startingPrice - b.startingPrice);
+    }
+    if (sortBy === 'rating') {
+      return [...matched].sort((a, b) => b.rating - a.rating);
+    }
+    return matched;
   }, [
     services,
     query,
@@ -114,10 +176,13 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
     province,
     selectedCity,
     area,
+    buyerLocation,
     priceRange,
     minRating,
     minExperience,
     availability,
+    coverageMode,
+    sortBy,
   ]);
 
   const activeFilterCount =
@@ -128,6 +193,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
     (minRating > 0 ? 1 : 0) +
     (minExperience > 0 ? 1 : 0) +
     (availability !== 'All' ? 1 : 0) +
+    (coverageMode !== 'All' ? 1 : 0) +
     (query.trim() ? 1 : 0);
 
   const handleReset = () => {
@@ -140,6 +206,9 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
     setMinRating(0);
     setMinExperience(0);
     setAvailability('All');
+    setCoverageMode('All');
+    setSortBy('featured');
+    onChangeBuyerLocation?.(null);
     setVisibleCount(PAGE_SIZE);
   };
 
@@ -219,6 +288,22 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
         </select>
       </div>
 
+      <div>
+        <label className="block text-[11px] font-bold uppercase tracking-wide text-[#593B2A] mb-1">
+          Service Delivery Mode
+        </label>
+        <select
+          value={coverageMode}
+          onChange={(e) => setCoverageMode(e.target.value as ServiceCoverageMode | 'All')}
+          className="w-full rounded-lg border border-[#D8C5A5] bg-[#FFF9ED] px-3 py-2 text-xs font-semibold text-[#382619]"
+        >
+          <option value="All">Any Delivery Mode</option>
+          <option value="CUSTOMER_LOCATION">Visits Customer Location</option>
+          <option value="AT_MY_LOCATION">At Provider Shop / Location</option>
+          <option value="BOTH">Visits Customer &amp; Shop</option>
+        </select>
+      </div>
+
       {activeFilterCount > 0 && (
         <button
           type="button"
@@ -266,7 +351,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
           </button>
         </div>
 
-        {/* Search + Mobile Filter Toggle */}
+        {/* Search + Sort + Mobile Filter Toggle */}
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[#593B2A] absolute left-3.5 top-3" />
@@ -279,6 +364,17 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
               className="w-full rounded-xl border border-[#D8C5A5] bg-[#FFF9ED] pl-10 pr-4 py-2.5 text-sm text-[#382619] focus:outline-none focus:border-[#593B2A]"
             />
           </div>
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as ServiceSortOption)}
+            aria-label="Sort service providers"
+            className="rounded-xl border border-[#D8C5A5] bg-white px-3.5 py-2.5 text-xs font-bold text-[#382619] cursor-pointer focus:outline-none"
+          >
+            <option value="featured">Sort: Featured</option>
+            <option value="nearest">Nearest First</option>
+            <option value="price-asc">Starting Rate: Low to High</option>
+            <option value="rating">Highest Rated</option>
+          </select>
           <button
             type="button"
             onClick={() => setMobileFiltersOpen((o) => !o)}
@@ -293,6 +389,16 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({
             )}
           </button>
         </div>
+
+        {onChangeBuyerLocation && (
+          <BuyerLocationBar
+            buyerLocation={buyerLocation}
+            onChangeBuyerLocation={handleBuyerLocationUpdate}
+            sortBy={sortBy}
+            onChangeSortBy={(v) => setSortBy(v as ServiceSortOption)}
+            compact={true}
+          />
+        )}
 
         {/* All 20 Service Category Pills */}
         <div className="flex flex-wrap gap-1.5 pt-1">

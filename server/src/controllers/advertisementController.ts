@@ -429,10 +429,16 @@ function matchesTargeting(
   }
 ): boolean {
   // 1. Audience targeting
+  // Unauthenticated guest visitors (and admin sessions viewing the public site) do not carry
+  // a marketplace role audience token. Consistent with unspecified city, province, and category
+  // filters, do not hide active public advertisements when no visitor role audience is supplied.
+  // When an authenticated marketplace visitor supplies explicit role audiences (BUYERS, SELLERS,
+  // SERVICE_PROVIDERS), enforce role-specific audience targeting while always showing ALL_VISITORS ads.
   const adAudiences = ad.targetAudiences.length > 0 ? ad.targetAudiences : ['ALL_VISITORS'];
-  if (!adAudiences.includes('ALL_VISITORS')) {
-    const visitorAudiences = ctx.audiences && ctx.audiences.length > 0 ? ctx.audiences : [];
-    if (visitorAudiences.length === 0) return false;
+  const visitorAudiences = (ctx.audiences ?? []).filter(
+    (a) => a && a !== 'ALL_VISITORS' && a !== 'GUEST'
+  );
+  if (!adAudiences.includes('ALL_VISITORS') && visitorAudiences.length > 0) {
     const hit = visitorAudiences.some((a) => adAudiences.includes(a));
     if (!hit) return false;
   }

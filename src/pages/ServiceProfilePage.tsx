@@ -16,12 +16,13 @@ import {
   Wrench,
 } from 'lucide-react';
 import { EnquiryModal, EnquiryTarget, SubmittedEnquiryPayload } from '../components/EnquiryModals';
+import { PublicLocationMapCard } from '../components/maps/PublicLocationMapCard';
 import { SmartImage } from '../components/SmartImage';
 import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { deriveVisitorAudiences } from '../services/advertisementApi';
 import { startOrFindConversation } from '../services/chatApi';
 import { apiFetchServiceById } from '../services/marketplaceApi';
-import { ServiceItem, UserAccount } from '../types/marketplace';
+import { BuyerPreferredLocation, ServiceItem, UserAccount } from '../types/marketplace';
 
 interface ServiceProfilePageProps {
   services: ServiceItem[];
@@ -31,6 +32,7 @@ interface ServiceProfilePageProps {
   onContactService: (service: ServiceItem) => void;
   onRecordEnquiry?: (payload: SubmittedEnquiryPayload) => void;
   user?: UserAccount | null;
+  buyerLocation?: BuyerPreferredLocation | null;
 }
 
 export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
@@ -41,6 +43,7 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
   onContactService,
   onRecordEnquiry,
   user,
+  buyerLocation,
 }) => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -61,7 +64,12 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
     }
     setLoadingService(true);
     void onRefreshServices?.();
-    void apiFetchServiceById(id)
+    void apiFetchServiceById(
+      id,
+      buyerLocation
+        ? { lat: buyerLocation.latitude, lng: buyerLocation.longitude }
+        : undefined
+    )
       .then((item) => {
         if (!active) return;
         setFetchedService(item);
@@ -76,7 +84,7 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
     return () => {
       active = false;
     };
-  }, [id, onRefreshServices]);
+  }, [id, onRefreshServices, buyerLocation?.latitude, buyerLocation?.longitude]);
 
   const service = fetchedService === null ? undefined : fetchedService ?? cachedService;
 
@@ -158,7 +166,7 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
             </button>
           </div>
 
-          {/* Working Hours & Service Areas Card */}
+          {/* Working Hours Card */}
           <div className="rounded-xl bg-[#FFF9ED] border border-[#EADBC2] p-4 space-y-3 text-xs">
             <div className="flex items-start gap-2.5">
               <CalendarClock className="w-4 h-4 text-[#593B2A] shrink-0 mt-0.5" />
@@ -168,21 +176,24 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
                 <p className="text-[#1D8348] font-semibold mt-0.5">{service.availability}</p>
               </div>
             </div>
-
-            <div className="pt-2.5 border-t border-[#EADBC2]">
-              <p className="font-bold text-[#382619] mb-1.5">Service Areas Covered</p>
-              <div className="flex flex-wrap gap-1.5">
-                {service.serviceAreas.map((areaName) => (
-                  <span
-                    key={areaName}
-                    className="bg-white border border-[#EADBC2] text-[#382619] px-2.5 py-1 rounded-md text-[11px] font-medium"
-                  >
-                    {areaName}
-                  </span>
-                ))}
-              </div>
-            </div>
           </div>
+
+          <PublicLocationMapCard
+            title={`${service.providerName} — ${service.categoryName}`}
+            area={service.area}
+            city={service.city}
+            province={service.province}
+            latitude={service.latitude}
+            longitude={service.longitude}
+            formattedAddress={service.formattedAddress ?? service.mapAddress}
+            locationVisibility={service.locationVisibility}
+            approximateRadiusKm={service.approximateRadiusKm}
+            distanceKm={service.distanceKm}
+            coverageMode={service.coverageMode}
+            serviceRadiusKm={service.serviceRadiusKm}
+            serviceAreas={service.serviceAreas}
+            entityType="service"
+          />
         </div>
 
         <div className="lg:col-span-7 flex flex-col justify-between space-y-5">
@@ -194,7 +205,9 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5 text-[#C98A09]" />
-                {service.area}, {service.city}, {service.province}
+                {service.locationVisibility === 'CITY_ONLY'
+                  ? `${service.city}, ${service.province}`
+                  : `${service.area}, ${service.city}, ${service.province}`}
               </span>
             </div>
 
@@ -286,11 +299,17 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
                     listingTitle: service.title,
                     listingPriceLabel: `From Rs. ${service.startingPrice.toLocaleString('en-PK')}`,
                     listingImageUrl: service.image,
-                    locationLabel: `${service.area}, ${service.city}`,
+                    locationLabel:
+                      service.locationVisibility === 'CITY_ONLY'
+                        ? service.city
+                        : `${service.area}, ${service.city}`,
                     sellerName: service.providerName,
                     sellerPhone: service.phone,
                     sellerCity: service.city,
-                    sellerArea: service.area,
+                    sellerArea:
+                      service.locationVisibility === 'CITY_ONLY'
+                        ? service.city
+                        : service.area,
                     sellerProvince: service.province,
                   });
                   navigate(`/messages?chatId=${encodeURIComponent(res.conversation.id)}`);
@@ -323,7 +342,10 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
                     recipientName: service.providerName,
                     subjectTitle: `${service.categoryName} Service`,
                     phone: service.phone,
-                    locationLabel: `${service.area}, ${service.city}`,
+                    locationLabel:
+                      service.locationVisibility === 'CITY_ONLY'
+                        ? service.city
+                        : `${service.area}, ${service.city}`,
                   })
                 }
                 className="py-3 px-4 rounded-xl bg-[#FFF9ED] border border-[#D8C5A5] hover:bg-[#FFF2D6] text-[#382619] text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
@@ -341,7 +363,10 @@ export const ServiceProfilePage: React.FC<ServiceProfilePageProps> = ({
                     recipientName: service.providerName,
                     subjectTitle: `${service.categoryName} Service`,
                     phone: service.phone,
-                    locationLabel: `${service.area}, ${service.city}`,
+                    locationLabel:
+                      service.locationVisibility === 'CITY_ONLY'
+                        ? service.city
+                        : `${service.area}, ${service.city}`,
                   })
                 }
                 className="py-3 px-4 rounded-xl bg-[#1D8348] hover:bg-[#166838] text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"

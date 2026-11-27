@@ -10,12 +10,20 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { LocationSelector } from '../components/LocationSelector';
+import { BuyerLocationBar } from '../components/maps/BuyerLocationBar';
 import { ProductCard } from '../components/ProductCard';
 import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { PRODUCT_CATEGORY_GROUP } from '../data/categories';
 import { ProvinceName, getProvinceForCity } from '../data/locations';
 import { deriveVisitorAudiences } from '../services/advertisementApi';
-import { CityName, Product, ProductCategoryName, UserAccount } from '../types/marketplace';
+import {
+  BuyerPreferredLocation,
+  CityName,
+  Product,
+  ProductCategoryName,
+  UserAccount,
+} from '../types/marketplace';
+import { getCityCenterCoords, haversineKm } from '../utils/locationUtils';
 
 interface BuySellPageProps {
   products: Product[];
@@ -28,9 +36,11 @@ interface BuySellPageProps {
   onAddToCart: (product: Product) => void;
   onOpenSellerModal: () => void;
   user?: UserAccount | null;
+  buyerLocation?: BuyerPreferredLocation | null;
+  onChangeBuyerLocation?: (loc: BuyerPreferredLocation | null) => void;
 }
 
-type SortOption = 'featured' | 'price-asc' | 'price-desc' | 'rating';
+type SortOption = 'featured' | 'nearest' | 'price-asc' | 'price-desc' | 'rating';
 type PricePreset = 'all' | 'under-25k' | '25k-100k' | '100k-250k' | 'over-250k';
 
 const PAGE_SIZE = 8;
@@ -46,6 +56,8 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
   onAddToCart,
   onOpenSellerModal,
   user,
+  buyerLocation = null,
+  onChangeBuyerLocation,
 }) => {
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ProductCategoryName | 'All'>('All');
@@ -57,7 +69,9 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
   const [pricePreset, setPricePreset] = useState<PricePreset>('all');
   const [minPrice, setMinPrice] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
-  const [sortBy, setSortBy] = useState<SortOption>('featured');
+  const [sortBy, setSortBy] = useState<SortOption>(() =>
+    buyerLocation ? 'nearest' : 'featured'
+  );
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
@@ -71,6 +85,19 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
     window.setTimeout(() => setIsUpdating(false), 160);
   };
 
+  const handleBuyerLocationUpdate = (loc: BuyerPreferredLocation | null) => {
+    onChangeBuyerLocation?.(loc);
+    if (loc) {
+      setProvince('All Provinces');
+      onSelectCity('All Cities');
+      setArea('All Areas');
+      setSortBy('nearest');
+    } else if (sortBy === 'nearest') {
+      setSortBy('featured');
+    }
+    triggerFilterPulse();
+  };
+
   const filteredProducts = useMemo(() => {
     const q = query.trim().toLowerCase();
 
@@ -80,6 +107,22 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
       const cityOk = selectedCity === 'All Cities' || p.city === selectedCity;
       const areaOk = area === 'All Areas' || p.area === area;
       const condOk = condition === 'All' || p.condition === condition;
+
+      let radiusOk = true;
+      if (buyerLocation && typeof buyerLocation.radiusKm === 'number' && buyerLocation.radiusKm > 0) {
+        if (typeof p.distanceKm === 'number') {
+          radiusOk = p.distanceKm <= buyerLocation.radiusKm;
+        } else {
+          const fallbackCityCenter = getCityCenterCoords(p.city);
+          const approxDist = haversineKm(
+            buyerLocation.latitude,
+            buyerLocation.longitude,
+            fallbackCityCenter.lat,
+            fallbackCityCenter.lng
+          );
+          radiusOk = p.city === buyerLocation.city || approxDist <= buyerLocation.radiusKm;
+        }
+      }
 
       let priceOk = true;
       if (pricePreset === 'under-25k') priceOk = p.price < 25000;
@@ -98,9 +141,16 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
         p.area.toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q);
 
-      return catOk && provOk && cityOk && areaOk && condOk && priceOk && qOk;
+      return catOk && provOk && cityOk && areaOk && condOk && radiusOk && priceOk && qOk;
     });
 
+    if (sortBy === 'nearest') {
+      return [...matched].sort((a, b) => {
+        const da = typeof a.distanceKm === 'number' ? a.distanceKm : Number.POSITIVE_INFINITY;
+        const db = typeof b.distanceKm === 'number' ? b.distanceKm : Number.POSITIVE_INFINITY;
+        return da - db;
+      });
+    }
     if (sortBy === 'price-asc') return [...matched].sort((a, b) => a.price - b.price);
     if (sortBy === 'price-desc') return [...matched].sort((a, b) => b.price - a.price);
     if (sortBy === 'rating') return [...matched].sort((a, b) => b.rating - a.rating);
@@ -113,6 +163,7 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
     selectedCity,
     area,
     condition,
+    buyerLocation,
     pricePreset,
     minPrice,
     maxPrice,
@@ -138,6 +189,7 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
     setMinPrice('');
     setMaxPrice('');
     setSortBy('featured');
+    onChangeBuyerLocation?.(null);
     setVisibleCount(PAGE_SIZE);
     triggerFilterPulse();
   };
@@ -384,6 +436,7 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
                 className="w-full sm:w-48 appearance-none rounded-xl border border-[#D8C5A5] bg-white pl-8 pr-8 py-2.5 text-xs font-bold text-[#382619] cursor-pointer focus:outline-none"
               >
                 <option value="featured">Sort: Featured</option>
+                <option value="nearest">Nearest First</option>
                 <option value="price-asc">Price: Low to High</option>
                 <option value="price-desc">Price: High to Low</option>
                 <option value="rating">Highest Rated</option>
@@ -392,6 +445,16 @@ export const BuySellPage: React.FC<BuySellPageProps> = ({
             </div>
           </div>
         </div>
+
+        {onChangeBuyerLocation && (
+          <BuyerLocationBar
+            buyerLocation={buyerLocation}
+            onChangeBuyerLocation={handleBuyerLocationUpdate}
+            sortBy={sortBy}
+            onChangeSortBy={(v) => setSortBy(v as SortOption)}
+            compact={true}
+          />
+        )}
 
         {/* Expandable Mobile Filters */}
         {mobileFiltersOpen && (

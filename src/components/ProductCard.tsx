@@ -107,11 +107,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         </div>
 
         <div className="mt-1.5 space-y-0.5 text-[11px] text-[#5C432D]">
-          <div className="flex items-center gap-1 truncate">
-            <MapPin className="w-3 h-3 text-[#C98A09] shrink-0" />
-            <span className="truncate">
-              {product.area}, {product.city}
-            </span>
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1 truncate min-w-0">
+              <MapPin className="w-3 h-3 text-[#C98A09] shrink-0" />
+              <span className="truncate">
+                {product.locationVisibility === 'CITY_ONLY'
+                  ? `${product.city}, ${product.province}`
+                  : `${product.area}, ${product.city}`}
+              </span>
+            </div>
+            {typeof product.distanceKm === 'number' && Number.isFinite(product.distanceKm) && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-[#1D8348] font-bold text-[10px] whitespace-nowrap shrink-0 tabular-nums">
+                {product.distanceKm.toFixed(1)} km
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-1 truncate">
             <Store className="w-3 h-3 text-[#593B2A] shrink-0" />

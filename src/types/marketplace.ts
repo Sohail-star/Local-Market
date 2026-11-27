@@ -102,6 +102,28 @@ export interface SampleReview {
 
 export type ListingStatus = 'Active' | 'Paused' | 'Sold';
 
+export type LocationVisibility =
+  | 'CITY_ONLY'
+  | 'AREA_ONLY'
+  | 'APPROXIMATE'
+  | 'EXACT';
+
+export type ServiceCoverageMode =
+  | 'AT_MY_LOCATION'
+  | 'CUSTOMER_LOCATION'
+  | 'BOTH';
+
+export interface BuyerPreferredLocation {
+  label: string;
+  city: string;
+  province: string;
+  area?: string;
+  latitude: number;
+  longitude: number;
+  radiusKm: number | null; // null = Any distance
+  source: 'gps' | 'map' | 'city';
+}
+
 export interface Product {
   id: string;
   title: string;
@@ -118,6 +140,11 @@ export interface Product {
   latitude?: number | null;
   longitude?: number | null;
   mapAddress?: string | null;
+  formattedAddress?: string | null;
+  placeId?: string | null;
+  locationVisibility?: LocationVisibility;
+  approximateRadiusKm?: number | null;
+  distanceKm?: number | null;
   sellerName: string;
   sellerMemberSince: string;
   sellerVerified: boolean;
@@ -147,6 +174,13 @@ export interface ServiceItem {
   latitude?: number | null;
   longitude?: number | null;
   mapAddress?: string | null;
+  formattedAddress?: string | null;
+  placeId?: string | null;
+  locationVisibility?: LocationVisibility;
+  approximateRadiusKm?: number | null;
+  coverageMode?: ServiceCoverageMode;
+  serviceRadiusKm?: number | null;
+  distanceKm?: number | null;
   serviceAreas: string[];
   workingHours: string;
   availability: ServiceAvailability;

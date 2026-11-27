@@ -42,22 +42,28 @@ export const SponsoredAdSlot: React.FC<SponsoredAdSlotProps> = ({
   const trackedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    let mounted = true;
-    fetchPublicAdvertisements({
-      placement,
-      targetCategory,
-      productCategory,
-      serviceCategory,
-      city,
-      province,
-      audience,
-      limit: maxAds,
-    }).then((list) => {
-      if (!mounted) return;
+    const controller = new AbortController();
+    let active = true;
+    fetchPublicAdvertisements(
+      {
+        placement,
+        targetCategory,
+        productCategory,
+        serviceCategory,
+        city,
+        province,
+        audience,
+        limit: maxAds,
+      },
+      controller.signal
+    ).then((list) => {
+      if (!active || controller.signal.aborted) return;
       setAds(list.slice(0, maxAds));
+      setFailedImages({});
     });
     return () => {
-      mounted = false;
+      active = false;
+      controller.abort();
     };
   }, [placement, targetCategory, productCategory, serviceCategory, city, province, audience, maxAds]);
 

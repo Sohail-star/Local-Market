@@ -103,6 +103,7 @@ export function createApiApp(): Express {
       '/api/products',
       '/api/services',
       '/api/dashboard',
+      '/api/locations',
     ],
     (_req, res, next) => {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');

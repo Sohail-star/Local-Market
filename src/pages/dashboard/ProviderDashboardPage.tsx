@@ -14,19 +14,24 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { LocationSelector } from '../../components/LocationSelector';
+import {
+  LocationFieldValue,
+  LocationPickerField,
+} from '../../components/maps/LocationPickerField';
 import { SmartImage } from '../../components/SmartImage';
 import { StatusBadge } from '../../components/StatusBadge';
-import { ProvinceName, getProvinceForCity } from '../../data/locations';
+import { getProvinceForCity } from '../../data/locations';
 import { ALL_SERVICE_CATEGORIES, CITY_NEIGHBORHOODS } from '../../data/marketplaceData';
 import {
   BookingStatus,
   CategoryFilterId,
   CityName,
+  LocationVisibility,
   MarketplaceEnquiry,
   ServiceAvailability,
   ServiceBooking,
   ServiceCategoryLabel,
+  ServiceCoverageMode,
   ServiceGroupName,
   ServiceItem,
   UserAccount,
@@ -108,15 +113,26 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const makeDefaultLocation = (): LocationFieldValue => ({
+    province: getProvinceForCity(user.city),
+    city: user.city,
+    area: user.area,
+    latitude: null,
+    longitude: null,
+    formattedAddress: null,
+    placeId: null,
+    locationVisibility: 'AREA_ONLY',
+  });
+
   // Service Form State
   const [title, setTitle] = useState('');
   const [categoryName, setCategoryName] = useState<ServiceCategoryLabel>('Electrician');
   const [startingPrice, setStartingPrice] = useState('');
   const [workingHours, setWorkingHours] = useState('');
   const [availability, setAvailability] = useState<ServiceAvailability>('Available Today');
-  const [province, setProvince] = useState<ProvinceName>(() => getProvinceForCity(user.city));
-  const [city, setCity] = useState<CityName>(user.city);
-  const [area, setArea] = useState<string>(user.area);
+  const [locationField, setLocationField] = useState<LocationFieldValue>(makeDefaultLocation);
+  const [coverageMode, setCoverageMode] = useState<ServiceCoverageMode>('CUSTOMER_LOCATION');
+  const [serviceRadiusKm, setServiceRadiusKm] = useState<number>(15);
   const [serviceAreasText, setServiceAreasText] = useState('');
   const [description, setDescription] = useState('');
   const [images, setImages] = useState<string[]>([]);
@@ -173,9 +189,9 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
     setStartingPrice('');
     setWorkingHours('');
     setAvailability('Available Today');
-    setProvince(getProvinceForCity(user.city));
-    setCity(user.city);
-    setArea(user.area);
+    setLocationField(makeDefaultLocation());
+    setCoverageMode('CUSTOMER_LOCATION');
+    setServiceRadiusKm(15);
     setServiceAreasText('');
     setDescription('');
     setImages([]);
@@ -190,9 +206,19 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
     setStartingPrice(String(srv.startingPrice));
     setWorkingHours(srv.workingHours);
     setAvailability(srv.availability);
-    setProvince((srv.province as ProvinceName) || getProvinceForCity(srv.city));
-    setCity(srv.city);
-    setArea(srv.area);
+    setLocationField({
+      province:
+        (srv.province as LocationFieldValue['province']) || getProvinceForCity(srv.city),
+      city: srv.city,
+      area: srv.area,
+      latitude: srv.latitude ?? null,
+      longitude: srv.longitude ?? null,
+      formattedAddress: srv.formattedAddress ?? srv.mapAddress ?? null,
+      placeId: srv.placeId ?? null,
+      locationVisibility: (srv.locationVisibility as LocationVisibility) || 'AREA_ONLY',
+    });
+    setCoverageMode(srv.coverageMode || 'CUSTOMER_LOCATION');
+    setServiceRadiusKm(srv.serviceRadiusKm ?? 15);
     setServiceAreasText(srv.serviceAreas.join(', '));
     setDescription(srv.description);
     setImages(
@@ -245,13 +271,15 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
     }
 
     const resolvedCity: Exclude<CityName, 'All Cities'> =
-      city === 'All Cities' ? user.city : city;
+      locationField.city === 'All Cities' ? user.city : locationField.city;
     const resolvedArea =
-      area === 'All Areas'
+      locationField.area === 'All Areas' || !locationField.area.trim()
         ? (CITY_NEIGHBORHOODS[resolvedCity] || [user.area])[0]
-        : area;
+        : locationField.area;
     const resolvedProvince =
-      province === 'All Provinces' ? getProvinceForCity(resolvedCity) : province;
+      locationField.province === 'All Provinces'
+        ? getProvinceForCity(resolvedCity)
+        : locationField.province;
     const parsedAreas = serviceAreasText
       .split(',')
       .map((s) => s.trim())
@@ -280,6 +308,14 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
             province: resolvedProvince,
             city: resolvedCity,
             area: resolvedArea,
+            latitude: locationField.latitude,
+            longitude: locationField.longitude,
+            mapAddress: locationField.formattedAddress,
+            formattedAddress: locationField.formattedAddress,
+            placeId: locationField.placeId,
+            locationVisibility: locationField.locationVisibility,
+            coverageMode,
+            serviceRadiusKm,
             serviceAreas: finalAreas,
             description: description.trim() || existing.description,
             image: primaryImage,
@@ -299,6 +335,14 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
           province: resolvedProvince,
           city: resolvedCity,
           area: resolvedArea,
+          latitude: locationField.latitude,
+          longitude: locationField.longitude,
+          mapAddress: locationField.formattedAddress,
+          formattedAddress: locationField.formattedAddress,
+          placeId: locationField.placeId,
+          locationVisibility: locationField.locationVisibility,
+          coverageMode,
+          serviceRadiusKm,
           serviceAreas: finalAreas,
           workingHours: workingHours.trim() || 'By appointment',
           availability,
@@ -527,17 +571,47 @@ export const ProviderDashboardPage: React.FC<ProviderDashboardPageProps> = ({
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#FFF9ED] border border-[#EADBC2] p-3.5 space-y-2.5">
-              <p className="text-xs font-bold text-[#382619]">Primary Location &amp; Service Areas</p>
-              <LocationSelector
-                compact={true}
-                province={province}
-                onProvinceChange={setProvince}
-                city={city}
-                onCityChange={(c) => setCity(c as CityName)}
-                area={area}
-                onAreaChange={setArea}
-              />
+            <LocationPickerField
+              heading="Business & Service Location"
+              value={locationField}
+              onChange={setLocationField}
+            />
+
+            <div className="rounded-xl bg-[#FFF9ED] border border-[#EADBC2] p-3.5 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wide text-[#593B2A] mb-1">
+                    Service Delivery Mode
+                  </label>
+                  <select
+                    value={coverageMode}
+                    onChange={(e) => setCoverageMode(e.target.value as ServiceCoverageMode)}
+                    className="w-full rounded-lg border border-[#D8C5A5] bg-white px-3 py-2 text-xs font-semibold text-[#382619]"
+                  >
+                    <option value="CUSTOMER_LOCATION">Visits Customer Location</option>
+                    <option value="AT_MY_LOCATION">At Provider Shop / Location</option>
+                    <option value="BOTH">Visits Customer &amp; Shop Available</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wide text-[#593B2A] mb-1">
+                    Service Coverage Radius
+                  </label>
+                  <select
+                    value={serviceRadiusKm}
+                    onChange={(e) => setServiceRadiusKm(Number(e.target.value))}
+                    className="w-full rounded-lg border border-[#D8C5A5] bg-white px-3 py-2 text-xs font-semibold text-[#382619]"
+                  >
+                    {[5, 10, 15, 20, 30, 50].map((km) => (
+                      <option key={km} value={km}>
+                        Within {km} km
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-[11px] font-bold text-[#593B2A] mb-1">
                   Service Areas Covered (comma-separated)

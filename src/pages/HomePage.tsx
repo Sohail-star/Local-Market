@@ -5,6 +5,7 @@ import { AdCarousel } from '../components/AdCarousel';
 import { CategoryQuickStrip } from '../components/CategoryQuickStrip';
 import { FeaturedProducts } from '../components/FeaturedProducts';
 import { HeroBanner } from '../components/HeroBanner';
+import { BuyerLocationBar } from '../components/maps/BuyerLocationBar';
 import { PopularServices } from '../components/PopularServices';
 import { ProductCard } from '../components/ProductCard';
 import { PromoBanners } from '../components/PromoBanners';
@@ -13,7 +14,15 @@ import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { TrustStatsBar } from '../components/TrustStatsBar';
 import { getProvinceForCity } from '../data/locations';
 import { deriveVisitorAudiences } from '../services/advertisementApi';
-import { CategoryFilterId, CityName, Product, ServiceItem, UserAccount } from '../types/marketplace';
+import {
+  BuyerPreferredLocation,
+  CategoryFilterId,
+  CityName,
+  Product,
+  ServiceItem,
+  UserAccount,
+} from '../types/marketplace';
+import { getCityCenterCoords, haversineKm } from '../utils/locationUtils';
 
 interface HomePageProps {
   products: Product[];
@@ -38,6 +47,8 @@ interface HomePageProps {
   onOpenContactSupport: () => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
   user?: UserAccount | null;
+  buyerLocation?: BuyerPreferredLocation | null;
+  onChangeBuyerLocation?: (loc: BuyerPreferredLocation | null) => void;
 }
 
 type HomeVerticalTab = 'all' | 'buy-sell' | 'vehicles' | 'property' | 'services';
@@ -65,6 +76,8 @@ export const HomePage: React.FC<HomePageProps> = ({
   onOpenContactSupport,
   searchInputRef,
   user,
+  buyerLocation = null,
+  onChangeBuyerLocation,
 }) => {
   const navigate = useNavigate();
   const [activeCategory, setActiveCategory] = useState<CategoryFilterId>('all');
@@ -79,6 +92,31 @@ export const HomePage: React.FC<HomePageProps> = ({
     void onRefreshProducts?.();
   }, [onRefreshProducts]);
 
+  const handleBuyerLocationUpdate = (loc: BuyerPreferredLocation | null) => {
+    onChangeBuyerLocation?.(loc);
+    if (loc) {
+      onSelectCity('All Cities');
+      onSelectArea('All Areas');
+    }
+  };
+
+  const withinBuyerRadius = (item: { distanceKm?: number | null; city: string }) => {
+    if (!buyerLocation || typeof buyerLocation.radiusKm !== 'number' || buyerLocation.radiusKm <= 0) {
+      return true;
+    }
+    if (typeof item.distanceKm === 'number') {
+      return item.distanceKm <= buyerLocation.radiusKm;
+    }
+    const cityCenter = getCityCenterCoords(item.city);
+    const approxDist = haversineKm(
+      buyerLocation.latitude,
+      buyerLocation.longitude,
+      cityCenter.lat,
+      cityCenter.lng
+    );
+    return item.city === buyerLocation.city || approxDist <= buyerLocation.radiusKm;
+  };
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const isServiceOnly =
@@ -86,7 +124,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       (activeCategory !== 'all' && activeCategory !== 'products');
     if (isServiceOnly) return [];
 
-    return products.filter((item) => {
+    const matched = products.filter((item) => {
       const cityMatch = selectedCity === 'All Cities' || item.city === selectedCity;
       const areaMatch = selectedArea === 'All Areas' || item.area === selectedArea;
       const verticalMatch =
@@ -101,9 +139,18 @@ export const HomePage: React.FC<HomePageProps> = ({
         item.sellerName.toLowerCase().includes(q) ||
         item.area.toLowerCase().includes(q) ||
         item.description.toLowerCase().includes(q);
-      return cityMatch && areaMatch && verticalMatch && queryMatch;
+      return cityMatch && areaMatch && verticalMatch && queryMatch && withinBuyerRadius(item);
     });
-  }, [products, selectedCity, selectedArea, searchQuery, activeCategory, activeVertical]);
+
+    if (buyerLocation) {
+      return [...matched].sort((a, b) => {
+        const da = typeof a.distanceKm === 'number' ? a.distanceKm : Number.POSITIVE_INFINITY;
+        const db = typeof b.distanceKm === 'number' ? b.distanceKm : Number.POSITIVE_INFINITY;
+        return da - db;
+      });
+    }
+    return matched;
+  }, [products, selectedCity, selectedArea, searchQuery, activeCategory, activeVertical, buyerLocation]);
 
   const filteredServices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -116,7 +163,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       return [];
     }
 
-    return services.filter((srv) => {
+    const matched = services.filter((srv) => {
       const cityMatch = selectedCity === 'All Cities' || srv.city === selectedCity;
       const areaMatch = selectedArea === 'All Areas' || srv.area === selectedArea;
       const catMatch =
@@ -128,9 +175,18 @@ export const HomePage: React.FC<HomePageProps> = ({
         srv.providerName.toLowerCase().includes(q) ||
         srv.area.toLowerCase().includes(q) ||
         srv.description.toLowerCase().includes(q);
-      return cityMatch && areaMatch && catMatch && queryMatch;
+      return cityMatch && areaMatch && catMatch && queryMatch && withinBuyerRadius(srv);
     });
-  }, [services, selectedCity, selectedArea, searchQuery, activeCategory, activeVertical]);
+
+    if (buyerLocation) {
+      return [...matched].sort((a, b) => {
+        const da = typeof a.distanceKm === 'number' ? a.distanceKm : Number.POSITIVE_INFINITY;
+        const db = typeof b.distanceKm === 'number' ? b.distanceKm : Number.POSITIVE_INFINITY;
+        return da - db;
+      });
+    }
+    return matched;
+  }, [services, selectedCity, selectedArea, searchQuery, activeCategory, activeVertical, buyerLocation]);
 
   const featuredVehicles = useMemo(
     () =>
@@ -267,10 +323,19 @@ export const HomePage: React.FC<HomePageProps> = ({
         </div>
 
         <p className="text-xs font-semibold text-[#6F5643] tabular-nums">
-          Showing {selectedCity === 'All Cities' ? 'All Pakistan' : selectedCity}
-          {selectedArea !== 'All Areas' ? ` · ${selectedArea}` : ''}
+          {buyerLocation
+            ? `Near ${buyerLocation.label}${buyerLocation.radiusKm ? ` (${buyerLocation.radiusKm} km)` : ''}`
+            : `Showing ${selectedCity === 'All Cities' ? 'All Pakistan' : selectedCity}${selectedArea !== 'All Areas' ? ` · ${selectedArea}` : ''}`}
         </p>
       </section>
+
+      {onChangeBuyerLocation && (
+        <BuyerLocationBar
+          buyerLocation={buyerLocation}
+          onChangeBuyerLocation={handleBuyerLocationUpdate}
+          compact={true}
+        />
+      )}
 
       <div
         ref={contentAnchorRef}

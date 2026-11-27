@@ -42,27 +42,40 @@ export const AdCarousel: React.FC<AdCarouselProps> = ({
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const containerRef = useRef<HTMLElement | null>(null);
   const trackedImpressionsRef = useRef<Set<string>>(new Set());
+  const hasLoadedOnceRef = useRef(false);
 
   useEffect(() => {
-    let mounted = true;
-    setLoading(true);
-    fetchPublicAdvertisements({
-      placement: 'HOMEPAGE_TOP_CAROUSEL',
-      city,
-      province,
-      audience,
-      limit: 6,
-    })
+    const controller = new AbortController();
+    let active = true;
+    if (!hasLoadedOnceRef.current) {
+      setLoading(true);
+    }
+    fetchPublicAdvertisements(
+      {
+        placement: 'HOMEPAGE_TOP_CAROUSEL',
+        city,
+        province,
+        audience,
+        limit: 6,
+      },
+      controller.signal
+    )
       .then((list) => {
-        if (!mounted) return;
+        if (!active || controller.signal.aborted) return;
+        hasLoadedOnceRef.current = true;
         setAds(list);
         setActiveIndex(0);
+        setFailedImages({});
       })
       .finally(() => {
-        if (mounted) setLoading(false);
+        if (active && !controller.signal.aborted) {
+          hasLoadedOnceRef.current = true;
+          setLoading(false);
+        }
       });
     return () => {
-      mounted = false;
+      active = false;
+      controller.abort();
     };
   }, [city, province, audience]);
 

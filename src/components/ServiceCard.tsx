@@ -91,16 +91,35 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
           </div>
 
           <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#6F5643]">
-            <span className="inline-flex items-center gap-1 truncate">
+            <span className="inline-flex items-center gap-1 truncate min-w-0">
               <MapPin className="w-3 h-3 text-[#C98A09] shrink-0" />
               <span className="truncate">
-                {service.area}, {service.city}
+                {service.locationVisibility === 'CITY_ONLY'
+                  ? `${service.city}, ${service.province}`
+                  : `${service.area}, ${service.city}`}
               </span>
             </span>
-            <span className="font-semibold text-[#1D8348] whitespace-nowrap">
-              {service.availability}
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {typeof service.distanceKm === 'number' && Number.isFinite(service.distanceKm) && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-[#1D8348] font-bold text-[10px] whitespace-nowrap tabular-nums">
+                  {service.distanceKm.toFixed(1)} km
+                </span>
+              )}
+              <span className="font-semibold text-[#1D8348] whitespace-nowrap">
+                {service.availability}
+              </span>
+            </div>
           </div>
+
+          {service.coverageMode && (
+            <p className="mt-1 text-[10px] font-semibold text-[#593B2A]">
+              {service.coverageMode === 'AT_MY_LOCATION'
+                ? 'At Provider Shop / Location'
+                : service.coverageMode === 'BOTH'
+                  ? `Visits Customer & Shop · ${service.serviceRadiusKm ?? 15} km`
+                  : `Visits Customer · Within ${service.serviceRadiusKm ?? 15} km`}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-2 pt-1">

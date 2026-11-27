@@ -338,16 +338,19 @@ export function isSafeAdDestination(url: string): boolean {
 // Public Marketplace Advertisement API
 // =============================================================================
 
-export async function fetchPublicAdvertisements(params?: {
-  placement?: AdvertisementPlacement;
-  targetCategory?: string;
-  productCategory?: string;
-  serviceCategory?: string;
-  city?: string;
-  province?: string;
-  audience?: string;
-  limit?: number;
-}): Promise<PublicAdvertisement[]> {
+export async function fetchPublicAdvertisements(
+  params?: {
+    placement?: AdvertisementPlacement;
+    targetCategory?: string;
+    productCategory?: string;
+    serviceCategory?: string;
+    city?: string;
+    province?: string;
+    audience?: string;
+    limit?: number;
+  },
+  signal?: AbortSignal
+): Promise<PublicAdvertisement[]> {
   const qs = new URLSearchParams();
   if (params?.placement) qs.set('placement', params.placement);
   if (params?.targetCategory) qs.set('targetCategory', params.targetCategory);
@@ -358,15 +361,37 @@ export async function fetchPublicAdvertisements(params?: {
   if (params?.audience) qs.set('audience', params.audience);
   if (params?.limit) qs.set('limit', String(params.limit));
   const query = qs.toString();
+  const url = `/api/advertisements${query ? `?${query}` : ''}`;
+
+  const runRequest = async (): Promise<PublicAdvertisement[] | null> => {
+    const res = await fetch(url, {
+      method: 'GET',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().includes('application/json')) {
+      return null;
+    }
+    const json = await res.json().catch(() => null);
+    if (!json || !Array.isArray(json?.data?.advertisements)) {
+      return null;
+    }
+    return json.data.advertisements as PublicAdvertisement[];
+  };
 
   try {
-    const res = await fetch(`/api/advertisements${query ? `?${query}` : ''}`, {
-      method: 'GET',
-      cache: 'no-store',
-    });
-    if (!res.ok) return [];
-    const json = await res.json().catch(() => null);
-    return Array.isArray(json?.data?.advertisements) ? json.data.advertisements : [];
+    const first = await runRequest();
+    if (first !== null) return first;
+    if (signal?.aborted) return [];
+    // Single lightweight retry in case of a transient proxy or startup hiccup
+    await new Promise((resolve) => window.setTimeout(resolve, 400));
+    if (signal?.aborted) return [];
+    const second = await runRequest();
+    return second ?? [];
   } catch {
     return [];
   }
@@ -379,6 +404,7 @@ export async function trackAdvertisementImpression(
   try {
     await fetch(`/api/advertisements/${encodeURIComponent(adId)}/impression`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         sessionKey: getAdVisitorSessionKey(),
@@ -397,6 +423,7 @@ export async function trackAdvertisementClick(
   try {
     await fetch(`/api/advertisements/${encodeURIComponent(adId)}/click`, {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         sessionKey: getAdVisitorSessionKey(),

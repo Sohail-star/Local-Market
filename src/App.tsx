@@ -52,8 +52,10 @@ import { ProviderDashboardPage } from './pages/dashboard/ProviderDashboardPage';
 import { SellerDashboardPage } from './pages/dashboard/SellerDashboardPage';
 import { AdminDashboardBlueprintPage } from './pages/admin/AdminDashboardBlueprintPage';
 import { AdminPortalPage } from './pages/admin/AdminPortalPage';
+import { GoogleMapsProvider } from './components/maps/GoogleMapsProvider';
 import {
   BookingStatus,
+  BuyerPreferredLocation,
   CartItem,
   CityName,
   MarketplaceEnquiry,
@@ -69,6 +71,35 @@ import {
 const FAV_PRODUCTS_KEY = 'localmarket_fav_products';
 const FAV_SERVICES_KEY = 'localmarket_fav_services';
 const SESSION_USER_KEY = 'localmarket_session_profile';
+const BUYER_LOCATION_KEY = 'localmarket_buyer_location';
+
+function loadStoredBuyerLocation(): BuyerPreferredLocation | null {
+  try {
+    const raw = window.localStorage.getItem(BUYER_LOCATION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<BuyerPreferredLocation>;
+    if (
+      !parsed ||
+      typeof parsed.latitude !== 'number' ||
+      typeof parsed.longitude !== 'number' ||
+      typeof parsed.label !== 'string'
+    ) {
+      return null;
+    }
+    return {
+      label: parsed.label,
+      city: parsed.city || 'Peshawar',
+      province: parsed.province || 'Khyber Pakhtunkhwa',
+      area: parsed.area,
+      latitude: parsed.latitude,
+      longitude: parsed.longitude,
+      radiusKm: typeof parsed.radiusKm === 'number' ? parsed.radiusKm : null,
+      source: parsed.source === 'gps' || parsed.source === 'city' ? parsed.source : 'map',
+    };
+  } catch {
+    return null;
+  }
+}
 
 function loadStoredIds(key: string): string[] {
   try {
@@ -137,9 +168,15 @@ function AppRoutes() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [selectedCity, setSelectedCity] = useState<CityName>('Peshawar');
+  const [buyerLocation, setBuyerLocation] = useState<BuyerPreferredLocation | null>(() =>
+    loadStoredBuyerLocation()
+  );
+  const [selectedCity, setSelectedCity] = useState<CityName>(() =>
+    loadStoredBuyerLocation() ? 'All Cities' : 'Peshawar'
+  );
   const [selectedArea, setSelectedArea] = useState<string>('All Areas');
   const [searchQuery, setSearchQuery] = useState('');
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
 
   const [user, setUser] = useState<UserAccount | null>(() => loadStoredSession());
   const [authChecked, setAuthChecked] = useState<boolean>(false);
@@ -189,11 +226,37 @@ function AppRoutes() {
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
+  useEffect(() => {
+    const onQuota = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
+
+  const handleChangeBuyerLocation = useCallback((next: BuyerPreferredLocation | null) => {
+    setBuyerLocation(next);
+    if (next) {
+      setSelectedCity('All Cities');
+      setSelectedArea('All Areas');
+    }
+    try {
+      if (next) {
+        window.localStorage.setItem(BUYER_LOCATION_KEY, JSON.stringify(next));
+      } else {
+        window.localStorage.removeItem(BUYER_LOCATION_KEY);
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, []);
+
   const refreshPublicMarketplace = useCallback(async () => {
+    const coordsQuery = buyerLocation
+      ? { lat: buyerLocation.latitude, lng: buyerLocation.longitude }
+      : undefined;
     try {
       const [prodRes, srvRes] = await Promise.allSettled([
-        apiFetchPublicProducts(),
-        apiFetchPublicServices(),
+        apiFetchPublicProducts(coordsQuery),
+        apiFetchPublicServices(coordsQuery),
       ]);
       if (prodRes.status === 'fulfilled') {
         setDbPublicProducts(prodRes.value);
@@ -204,7 +267,7 @@ function AppRoutes() {
     } finally {
       setLoadingPublicListings(false);
     }
-  }, []);
+  }, [buyerLocation?.latitude, buyerLocation?.longitude]);
 
   const refreshSellerProducts = useCallback(async () => {
     setLoadingSellerListings(true);
@@ -603,7 +666,10 @@ function AppRoutes() {
       area: newProduct.area,
       latitude: newProduct.latitude ?? null,
       longitude: newProduct.longitude ?? null,
-      mapAddress: newProduct.mapAddress ?? null,
+      mapAddress: newProduct.formattedAddress ?? newProduct.mapAddress ?? null,
+      formattedAddress: newProduct.formattedAddress ?? newProduct.mapAddress ?? null,
+      placeId: newProduct.placeId ?? null,
+      locationVisibility: newProduct.locationVisibility ?? 'AREA_ONLY',
       specs: newProduct.specs,
       deliveryEstimate: newProduct.deliveryEstimate,
       sellerPhone: newProduct.sellerPhone || user.phone,
@@ -660,7 +726,10 @@ function AppRoutes() {
       area: updated.area,
       latitude: updated.latitude ?? null,
       longitude: updated.longitude ?? null,
-      mapAddress: updated.mapAddress ?? null,
+      mapAddress: updated.formattedAddress ?? updated.mapAddress ?? null,
+      formattedAddress: updated.formattedAddress ?? updated.mapAddress ?? null,
+      placeId: updated.placeId ?? null,
+      locationVisibility: updated.locationVisibility ?? 'AREA_ONLY',
       ...(images && images.length > 0 ? { images } : {}),
     });
 
@@ -723,7 +792,12 @@ function AppRoutes() {
       serviceAreas: newService.serviceAreas,
       latitude: newService.latitude ?? null,
       longitude: newService.longitude ?? null,
-      mapAddress: newService.mapAddress ?? null,
+      mapAddress: newService.formattedAddress ?? newService.mapAddress ?? null,
+      formattedAddress: newService.formattedAddress ?? newService.mapAddress ?? null,
+      placeId: newService.placeId ?? null,
+      locationVisibility: newService.locationVisibility ?? 'AREA_ONLY',
+      coverageMode: newService.coverageMode ?? 'CUSTOMER_LOCATION',
+      serviceRadiusKm: newService.serviceRadiusKm ?? 15,
       status: newService.status || 'Active',
       images,
     });
@@ -779,7 +853,12 @@ function AppRoutes() {
       serviceAreas: updated.serviceAreas,
       latitude: updated.latitude ?? null,
       longitude: updated.longitude ?? null,
-      mapAddress: updated.mapAddress ?? null,
+      mapAddress: updated.formattedAddress ?? updated.mapAddress ?? null,
+      formattedAddress: updated.formattedAddress ?? updated.mapAddress ?? null,
+      placeId: updated.placeId ?? null,
+      locationVisibility: updated.locationVisibility ?? 'AREA_ONLY',
+      coverageMode: updated.coverageMode ?? 'CUSTOMER_LOCATION',
+      serviceRadiusKm: updated.serviceRadiusKm ?? 15,
       status: updated.status ?? 'Active',
       ...(images && images.length > 0 ? { images } : {}),
     });
@@ -859,7 +938,31 @@ function AppRoutes() {
   const pendingBookingsCount = bookings.filter((b) => b.status === 'Pending').length;
 
   return (
-    <Routes>
+    <>
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm flex items-center justify-center gap-3">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+          <button
+            type="button"
+            onClick={() => setGmpQuotaExceeded(false)}
+            className="text-xs font-bold text-amber-900 hover:text-amber-950 underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      <Routes>
       <Route
         element={
           <MainLayout
@@ -944,6 +1047,8 @@ function AppRoutes() {
               onOpenContactSupport={() => setSupportMode('contact')}
               searchInputRef={searchInputRef}
               user={user}
+              buyerLocation={buyerLocation}
+              onChangeBuyerLocation={handleChangeBuyerLocation}
             />
           }
         />
@@ -1125,6 +1230,8 @@ function AppRoutes() {
               onAddToCart={(p) => handleAddToCart(p, 1)}
               onOpenSellerModal={handleOpenSellerModal}
               user={user}
+              buyerLocation={buyerLocation}
+              onChangeBuyerLocation={handleChangeBuyerLocation}
             />
           }
         />
@@ -1143,6 +1250,8 @@ function AppRoutes() {
               onContactService={(s) => setContactService(s)}
               onOpenProviderModal={handleOpenProviderModal}
               user={user}
+              buyerLocation={buyerLocation}
+              onChangeBuyerLocation={handleChangeBuyerLocation}
             />
           }
         />
@@ -1183,6 +1292,8 @@ function AppRoutes() {
               onAddToCart={(p) => handleAddToCart(p, 1)}
               onContactService={(s) => setContactService(s)}
               user={user}
+              buyerLocation={buyerLocation}
+              onChangeBuyerLocation={handleChangeBuyerLocation}
             />
           }
         />
@@ -1225,6 +1336,7 @@ function AppRoutes() {
               onOpenCart={() => setCartOpen(true)}
               onRecordEnquiry={handleRecordEnquiry}
               user={user}
+              buyerLocation={buyerLocation}
             />
           }
         />
@@ -1240,6 +1352,7 @@ function AppRoutes() {
               onOpenCart={() => setCartOpen(true)}
               onRecordEnquiry={handleRecordEnquiry}
               user={user}
+              buyerLocation={buyerLocation}
             />
           }
         />
@@ -1255,6 +1368,7 @@ function AppRoutes() {
               onContactService={(s) => setContactService(s)}
               onRecordEnquiry={handleRecordEnquiry}
               user={user}
+              buyerLocation={buyerLocation}
             />
           }
         />
@@ -1269,6 +1383,7 @@ function AppRoutes() {
               onContactService={(s) => setContactService(s)}
               onRecordEnquiry={handleRecordEnquiry}
               user={user}
+              buyerLocation={buyerLocation}
             />
           }
         />
@@ -1303,13 +1418,16 @@ function AppRoutes() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+    </>
   );
 }
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <AppRoutes />
-    </BrowserRouter>
+    <GoogleMapsProvider>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </GoogleMapsProvider>
   );
 }

@@ -16,13 +16,14 @@ import {
   Truck,
 } from 'lucide-react';
 import { EnquiryModal, EnquiryTarget, SubmittedEnquiryPayload } from '../components/EnquiryModals';
+import { PublicLocationMapCard } from '../components/maps/PublicLocationMapCard';
 import { ProductCard } from '../components/ProductCard';
 import { SmartImage } from '../components/SmartImage';
 import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
 import { deriveVisitorAudiences } from '../services/advertisementApi';
 import { startOrFindConversation } from '../services/chatApi';
 import { apiFetchProductById } from '../services/marketplaceApi';
-import { Product, UserAccount } from '../types/marketplace';
+import { BuyerPreferredLocation, Product, UserAccount } from '../types/marketplace';
 
 interface ProductDetailPageProps {
   products: Product[];
@@ -33,6 +34,7 @@ interface ProductDetailPageProps {
   onOpenCart: () => void;
   onRecordEnquiry?: (payload: SubmittedEnquiryPayload) => void;
   user?: UserAccount | null;
+  buyerLocation?: BuyerPreferredLocation | null;
 }
 
 export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
@@ -44,6 +46,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   onOpenCart,
   onRecordEnquiry,
   user,
+  buyerLocation,
 }) => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -69,7 +72,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     }
     let active = true;
     setLoadingDetail(true);
-    void apiFetchProductById(id)
+    void apiFetchProductById(
+      id,
+      buyerLocation
+        ? { lat: buyerLocation.latitude, lng: buyerLocation.longitude }
+        : undefined
+    )
       .then((item) => {
         if (!active) return;
         setFetchedProduct(item);
@@ -84,7 +92,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     return () => {
       active = false;
     };
-  }, [id]);
+  }, [id, buyerLocation?.latitude, buyerLocation?.longitude]);
 
   const listProduct = products.find((p) => p.id === id);
   const product = fetchedProduct === undefined ? listProduct : fetchedProduct;
@@ -218,7 +226,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             <span aria-hidden="true">·</span>
             <span className="inline-flex items-center gap-1">
               <MapPin className="w-3.5 h-3.5 text-[#C98A09]" />
-              {product.area}, {product.city}, {product.province}
+              {product.locationVisibility === 'CITY_ONLY'
+                ? `${product.city}, ${product.province}`
+                : `${product.area}, ${product.city}, ${product.province}`}
             </span>
           </div>
 
@@ -288,6 +298,22 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </div>
           </div>
 
+          <div className="mt-4">
+            <PublicLocationMapCard
+              title={product.title}
+              area={product.area}
+              city={product.city}
+              province={product.province}
+              latitude={product.latitude}
+              longitude={product.longitude}
+              formattedAddress={product.formattedAddress ?? product.mapAddress}
+              locationVisibility={product.locationVisibility}
+              approximateRadiusKm={product.approximateRadiusKm}
+              distanceKm={product.distanceKm}
+              entityType="product"
+            />
+          </div>
+
           {/* Primary OLX-Style Real-Time Chat CTA + Contact Actions */}
           <div className="mt-4 space-y-2.5">
             {chatError && (
@@ -314,11 +340,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     listingTitle: product.title,
                     listingPriceLabel: `Rs. ${product.price.toLocaleString('en-PK')}`,
                     listingImageUrl: product.image,
-                    locationLabel: `${product.area}, ${product.city}`,
+                    locationLabel:
+                      product.locationVisibility === 'CITY_ONLY'
+                        ? product.city
+                        : `${product.area}, ${product.city}`,
                     sellerName: product.sellerName,
                     sellerPhone: product.sellerPhone,
                     sellerCity: product.city,
-                    sellerArea: product.area,
+                    sellerArea:
+                      product.locationVisibility === 'CITY_ONLY'
+                        ? product.city
+                        : product.area,
                     sellerProvince: product.province,
                   });
                   navigate(`/messages?chatId=${encodeURIComponent(res.conversation.id)}`);
@@ -351,7 +383,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     recipientName: product.sellerName,
                     subjectTitle: product.title,
                     phone: product.sellerPhone,
-                    locationLabel: `${product.area}, ${product.city}`,
+                    locationLabel:
+                      product.locationVisibility === 'CITY_ONLY'
+                        ? product.city
+                        : `${product.area}, ${product.city}`,
                   })
                 }
                 className="py-2.5 px-3 rounded-xl bg-[#593B2A] hover:bg-[#3B2518] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
@@ -369,7 +404,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     recipientName: product.sellerName,
                     subjectTitle: product.title,
                     phone: product.sellerPhone,
-                    locationLabel: `${product.area}, ${product.city}`,
+                    locationLabel:
+                      product.locationVisibility === 'CITY_ONLY'
+                        ? product.city
+                        : `${product.area}, ${product.city}`,
                   })
                 }
                 className="py-2.5 px-3 rounded-xl bg-[#1D8348] hover:bg-[#166838] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"

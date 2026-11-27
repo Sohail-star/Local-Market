@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Layers, RotateCcw, Search, Users } from 'lucide-react';
 import { LocationSelector } from '../components/LocationSelector';
+import { BuyerLocationBar } from '../components/maps/BuyerLocationBar';
 import { ProductCard } from '../components/ProductCard';
 import { ServiceCard } from '../components/ServiceCard';
 import { SponsoredAdSlot } from '../components/SponsoredAdSlot';
@@ -9,7 +10,15 @@ import { ALL_CATEGORY_GROUPS, PRODUCT_CATEGORY_GROUP } from '../data/categories'
 import { ProvinceName, getProvinceForCity } from '../data/locations';
 import { ALL_SERVICE_CATEGORIES } from '../data/marketplaceData';
 import { deriveVisitorAudiences } from '../services/advertisementApi';
-import { CityName, Product, ServiceAvailability, ServiceItem, UserAccount } from '../types/marketplace';
+import {
+  BuyerPreferredLocation,
+  CityName,
+  Product,
+  ServiceAvailability,
+  ServiceItem,
+  UserAccount,
+} from '../types/marketplace';
+import { getCityCenterCoords, haversineKm } from '../utils/locationUtils';
 
 interface SearchResultsPageProps {
   products: Product[];
@@ -21,6 +30,8 @@ interface SearchResultsPageProps {
   onAddToCart: (p: Product) => void;
   onContactService: (s: ServiceItem) => void;
   user?: UserAccount | null;
+  buyerLocation?: BuyerPreferredLocation | null;
+  onChangeBuyerLocation?: (loc: BuyerPreferredLocation | null) => void;
 }
 
 export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
@@ -33,6 +44,8 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
   onAddToCart,
   onContactService,
   user,
+  buyerLocation = null,
+  onChangeBuyerLocation,
 }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get('q') ?? '';
@@ -46,17 +59,35 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
   const [minRating, setMinRating] = useState<number>(0);
   const [minExperience, setMinExperience] = useState<number>(0);
   const [availability, setAvailability] = useState<ServiceAvailability | 'All'>('All');
+  const [sortBy, setSortBy] = useState<string>(() => (buyerLocation ? 'nearest' : 'featured'));
 
   const allCategoryNames = useMemo(() => {
     const prodCats = PRODUCT_CATEGORY_GROUP.items.map((i) => i.name);
     return Array.from(new Set([...prodCats, ...ALL_SERVICE_CATEGORIES]));
   }, []);
 
+  const matchesRadius = (item: { distanceKm?: number | null; city: string }) => {
+    if (!buyerLocation || typeof buyerLocation.radiusKm !== 'number' || buyerLocation.radiusKm <= 0) {
+      return true;
+    }
+    if (typeof item.distanceKm === 'number') {
+      return item.distanceKm <= buyerLocation.radiusKm;
+    }
+    const cityCenter = getCityCenterCoords(item.city);
+    const approxDist = haversineKm(
+      buyerLocation.latitude,
+      buyerLocation.longitude,
+      cityCenter.lat,
+      cityCenter.lng
+    );
+    return item.city === buyerLocation.city || approxDist <= buyerLocation.radiusKm;
+  };
+
   const matchedProducts = useMemo(() => {
     if (type === 'services') return [];
     const term = q.trim().toLowerCase();
     const numericMax = maxPrice ? Number(maxPrice) : null;
-    return products.filter((p) => {
+    const filtered = products.filter((p) => {
       const pOk = province === 'All Provinces' || p.province === province;
       const cOk = city === 'All Cities' || p.city === city;
       const aOk = area === 'All Areas' || p.area === area;
@@ -70,15 +101,23 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
         p.sellerName.toLowerCase().includes(term) ||
         p.area.toLowerCase().includes(term) ||
         p.description.toLowerCase().includes(term);
-      return pOk && cOk && aOk && catOk && priceOk && ratingOk && qOk;
+      return pOk && cOk && aOk && catOk && priceOk && ratingOk && qOk && matchesRadius(p);
     });
-  }, [products, q, province, city, area, type, categoryFilter, maxPrice, minRating]);
+    if (sortBy === 'nearest' && buyerLocation) {
+      return [...filtered].sort((a, b) => {
+        const da = typeof a.distanceKm === 'number' ? a.distanceKm : Number.POSITIVE_INFINITY;
+        const db = typeof b.distanceKm === 'number' ? b.distanceKm : Number.POSITIVE_INFINITY;
+        return da - db;
+      });
+    }
+    return filtered;
+  }, [products, q, province, city, area, type, categoryFilter, maxPrice, minRating, buyerLocation, sortBy]);
 
   const matchedServices = useMemo(() => {
     if (type === 'products') return [];
     const term = q.trim().toLowerCase();
     const numericMax = maxPrice ? Number(maxPrice) : null;
-    return services.filter((s) => {
+    const filtered = services.filter((s) => {
       const pOk = province === 'All Provinces' || s.province === province;
       const cOk = city === 'All Cities' || s.city === city;
       const aOk =
@@ -97,8 +136,16 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
         s.providerName.toLowerCase().includes(term) ||
         s.area.toLowerCase().includes(term) ||
         s.description.toLowerCase().includes(term);
-      return pOk && cOk && aOk && catOk && priceOk && ratingOk && expOk && availOk && qOk;
+      return pOk && cOk && aOk && catOk && priceOk && ratingOk && expOk && availOk && qOk && matchesRadius(s);
     });
+    if (sortBy === 'nearest' && buyerLocation) {
+      return [...filtered].sort((a, b) => {
+        const da = typeof a.distanceKm === 'number' ? a.distanceKm : Number.POSITIVE_INFINITY;
+        const db = typeof b.distanceKm === 'number' ? b.distanceKm : Number.POSITIVE_INFINITY;
+        return da - db;
+      });
+    }
+    return filtered;
   }, [
     services,
     q,
@@ -111,6 +158,8 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
     minRating,
     minExperience,
     availability,
+    buyerLocation,
+    sortBy,
   ]);
 
   const updateParam = (key: string, val: string) => {
@@ -124,6 +173,20 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
     setSearchParams(next);
   };
 
+  const handleBuyerLocationUpdate = (loc: BuyerPreferredLocation | null) => {
+    onChangeBuyerLocation?.(loc);
+    if (loc) {
+      setProvince('All Provinces');
+      const next = new URLSearchParams(searchParams);
+      next.delete('city');
+      next.delete('area');
+      setSearchParams(next);
+      setSortBy('nearest');
+    } else if (sortBy === 'nearest') {
+      setSortBy('featured');
+    }
+  };
+
   const resetAllSearchFilters = () => {
     setProvince('All Provinces');
     setCategoryFilter('All');
@@ -131,6 +194,8 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
     setMinRating(0);
     setMinExperience(0);
     setAvailability('All');
+    setSortBy('featured');
+    onChangeBuyerLocation?.(null);
     setSearchParams({});
   };
 
@@ -201,6 +266,16 @@ export const SearchResultsPage: React.FC<SearchResultsPageProps> = ({
             />
           </div>
         </div>
+
+        {onChangeBuyerLocation && (
+          <BuyerLocationBar
+            buyerLocation={buyerLocation}
+            onChangeBuyerLocation={handleBuyerLocationUpdate}
+            sortBy={sortBy}
+            onChangeSortBy={setSortBy}
+            compact={true}
+          />
+        )}
 
         {/* Advanced Filters Row: Category, Price, Rating, Experience, Availability */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 pt-2 border-t border-[#F0E3CC]">

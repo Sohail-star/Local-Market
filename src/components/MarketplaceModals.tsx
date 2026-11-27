@@ -21,10 +21,12 @@ import {
   ProductCategoryName,
   ServiceBooking,
   ServiceCategoryLabel,
+  ServiceCoverageMode,
   ServiceGroupName,
   ServiceItem,
   UserAccount,
 } from '../types/marketplace';
+import { LocationFieldValue, LocationPickerField } from './maps/LocationPickerField';
 
 /* ------------------------------------------------------------------ */
 /* 1. Seller Listing Modal (Adds a real product to Featured Products) */
@@ -46,15 +48,23 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
   onOpenAuth,
   onCreateProduct,
 }) => {
+  const initialCity: Exclude<CityName, 'All Cities'> =
+    defaultCity === 'All Cities' ? 'Peshawar' : defaultCity;
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<ProductCategoryName>('Mobiles');
   const [condition, setCondition] = useState<'New' | 'Used'>('New');
   const [price, setPrice] = useState('');
   const [stock, setStock] = useState('');
-  const [city, setCity] = useState<Exclude<CityName, 'All Cities'>>(
-    defaultCity === 'All Cities' ? 'Peshawar' : defaultCity
-  );
-  const [area, setArea] = useState('');
+  const [locationField, setLocationField] = useState<LocationFieldValue>({
+    province: getProvinceForCity(initialCity),
+    city: initialCity,
+    area: (CITY_NEIGHBORHOODS[initialCity] || ['City Center'])[0],
+    latitude: null,
+    longitude: null,
+    formattedAddress: null,
+    placeId: null,
+    locationVisibility: 'AREA_ONLY',
+  });
   const [sellerName, setSellerName] = useState('');
   const [description, setDescription] = useState('');
   const [images, setImages] = useState<string[]>([]);
@@ -69,8 +79,16 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
 
   if (!open) return null;
 
-  const areas = CITY_NEIGHBORHOODS[city] || ['City Center'];
-  const selectedArea = area || areas[0];
+  const resolvedCity: Exclude<CityName, 'All Cities'> =
+    locationField.city === 'All Cities' ? initialCity : locationField.city;
+  const resolvedArea =
+    locationField.area === 'All Areas' || !locationField.area.trim()
+      ? (CITY_NEIGHBORHOODS[resolvedCity] || ['City Center'])[0]
+      : locationField.area;
+  const resolvedProvince =
+    locationField.province === 'All Provinces'
+      ? getProvinceForCity(resolvedCity)
+      : locationField.province;
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
@@ -134,9 +152,15 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
       badge: 'New',
       rating: 5.0,
       reviewCount: 1,
-      province: getProvinceForCity(city),
-      city,
-      area: selectedArea,
+      province: resolvedProvince,
+      city: resolvedCity,
+      area: resolvedArea,
+      latitude: locationField.latitude,
+      longitude: locationField.longitude,
+      mapAddress: locationField.formattedAddress,
+      formattedAddress: locationField.formattedAddress,
+      placeId: locationField.placeId,
+      locationVisibility: locationField.locationVisibility,
       sellerName: sellerName.trim(),
       sellerMemberSince: user.memberSince || '2026',
       sellerVerified: true,
@@ -144,11 +168,18 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
       description:
         description.trim() ||
         'Fresh local listing posted on LocalMarket with Cash on Delivery and local pickup.',
-      specs: [`Condition: ${condition}`, `Area: ${selectedArea}`, `City: ${city}`, 'COD Eligible'],
+      specs: [
+        `Condition: ${condition}`,
+        ...(locationField.locationVisibility === 'CITY_ONLY'
+          ? []
+          : [`Area: ${resolvedArea}`]),
+        `City: ${resolvedCity}`,
+        'COD Eligible',
+      ],
       image: images[0],
       galleryImages: images,
       stock: Math.max(1, Math.floor(numericStock)),
-      deliveryEstimate: `Same-day local pickup in ${city}`,
+      deliveryEstimate: `Same-day local pickup in ${resolvedCity}`,
       ownerId: user.id,
       status: 'Active',
     };
@@ -304,39 +335,11 @@ export const SellerListingModal: React.FC<SellerListingModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-[#382619] mb-1">City</label>
-              <select
-                value={city}
-                onChange={(e) => {
-                  setCity(e.target.value as Exclude<CityName, 'All Cities'>);
-                  setArea('');
-                }}
-                className="w-full rounded-lg border border-[#D8C5A5] px-3 py-2 text-sm bg-white focus:outline-none"
-              >
-                {CITIES.filter((c) => c !== 'All Cities').map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-bold text-[#382619] mb-1">Area</label>
-              <select
-                value={selectedArea}
-                onChange={(e) => setArea(e.target.value)}
-                className="w-full rounded-lg border border-[#D8C5A5] px-3 py-2 text-sm bg-white focus:outline-none"
-              >
-                {areas.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
+          <LocationPickerField
+            heading="Product Location"
+            value={locationField}
+            onChange={setLocationField}
+          />
 
           <div>
             <label className="block text-xs font-bold text-[#382619] mb-1">
@@ -474,13 +477,24 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
   onOpenAuth,
   onCreateService,
 }) => {
+  const initialCity: Exclude<CityName, 'All Cities'> =
+    defaultCity === 'All Cities' ? 'Peshawar' : defaultCity;
   const [title, setTitle] = useState('');
   const [categoryKey, setCategoryKey] = useState<CategoryFilterId>('mechanic');
   const [startingPrice, setStartingPrice] = useState('');
-  const [city, setCity] = useState<Exclude<CityName, 'All Cities'>>(
-    defaultCity === 'All Cities' ? 'Peshawar' : defaultCity
-  );
-  const [area, setArea] = useState('');
+  const [locationField, setLocationField] = useState<LocationFieldValue>({
+    province: getProvinceForCity(initialCity),
+    city: initialCity,
+    area: (CITY_NEIGHBORHOODS[initialCity] || ['City Center'])[0],
+    latitude: null,
+    longitude: null,
+    formattedAddress: null,
+    placeId: null,
+    locationVisibility: 'AREA_ONLY',
+  });
+  const [coverageMode, setCoverageMode] = useState<ServiceCoverageMode>('CUSTOMER_LOCATION');
+  const [serviceRadiusKm, setServiceRadiusKm] = useState<number>(15);
+  const [serviceAreasText, setServiceAreasText] = useState('');
   const [providerName, setProviderName] = useState('');
   const [description, setDescription] = useState('');
   const [images, setImages] = useState<string[]>([]);
@@ -489,8 +503,16 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
 
   if (!open) return null;
 
-  const areas = CITY_NEIGHBORHOODS[city] || ['City Center'];
-  const selectedArea = area || areas[0];
+  const resolvedCity: Exclude<CityName, 'All Cities'> =
+    locationField.city === 'All Cities' ? initialCity : locationField.city;
+  const resolvedArea =
+    locationField.area === 'All Areas' || !locationField.area.trim()
+      ? (CITY_NEIGHBORHOODS[resolvedCity] || ['City Center'])[0]
+      : locationField.area;
+  const resolvedProvince =
+    locationField.province === 'All Provinces'
+      ? getProvinceForCity(resolvedCity)
+      : locationField.province;
   const meta = GROUP_FOR_KEY[categoryKey] || GROUP_FOR_KEY.mechanic;
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -540,6 +562,12 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
       return;
     }
 
+    const parsedAreas = serviceAreasText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const finalServiceAreas = parsedAreas.length > 0 ? parsedAreas : [resolvedArea];
+
     const newService: ServiceItem = {
       id: `srv-${Date.now()}`,
       title: title.trim(),
@@ -549,10 +577,18 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
       startingPrice: numericPrice,
       rating: 5.0,
       reviewCount: 1,
-      province: getProvinceForCity(city),
-      city,
-      area: selectedArea,
-      serviceAreas: [selectedArea],
+      province: resolvedProvince,
+      city: resolvedCity,
+      area: resolvedArea,
+      latitude: locationField.latitude,
+      longitude: locationField.longitude,
+      mapAddress: locationField.formattedAddress,
+      formattedAddress: locationField.formattedAddress,
+      placeId: locationField.placeId,
+      locationVisibility: locationField.locationVisibility,
+      coverageMode,
+      serviceRadiusKm,
+      serviceAreas: finalServiceAreas,
       workingHours: 'By appointment',
       availability: 'Available Today',
       providerName: providerName.trim(),
@@ -698,37 +734,56 @@ export const ProviderListingModal: React.FC<ProviderListingModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-[#382619] mb-1">Service City</label>
-              <select
-                value={city}
-                onChange={(e) => {
-                  setCity(e.target.value as Exclude<CityName, 'All Cities'>);
-                  setArea('');
-                }}
-                className="w-full rounded-lg border border-[#D8C5A5] px-3 py-2 text-sm bg-white focus:outline-none"
-              >
-                {CITIES.filter((c) => c !== 'All Cities').map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+          <LocationPickerField
+            heading="Business & Service Location"
+            value={locationField}
+            onChange={setLocationField}
+          />
+
+          <div className="rounded-xl bg-[#FFF9ED] border border-[#EADBC2] p-3 space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] font-bold text-[#593B2A] mb-1">
+                  Service Delivery Mode
+                </label>
+                <select
+                  value={coverageMode}
+                  onChange={(e) => setCoverageMode(e.target.value as ServiceCoverageMode)}
+                  className="w-full rounded-lg border border-[#D8C5A5] bg-white px-2.5 py-2 text-xs font-semibold text-[#382619]"
+                >
+                  <option value="CUSTOMER_LOCATION">Visits Customer Location</option>
+                  <option value="AT_MY_LOCATION">At Provider Shop / Location</option>
+                  <option value="BOTH">Visits Customer &amp; Shop Available</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#593B2A] mb-1">
+                  Coverage Radius
+                </label>
+                <select
+                  value={serviceRadiusKm}
+                  onChange={(e) => setServiceRadiusKm(Number(e.target.value))}
+                  className="w-full rounded-lg border border-[#D8C5A5] bg-white px-2.5 py-2 text-xs font-semibold text-[#382619]"
+                >
+                  {[5, 10, 15, 20, 30, 50].map((km) => (
+                    <option key={km} value={km}>
+                      Within {km} km
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             <div>
-              <label className="block text-xs font-bold text-[#382619] mb-1">Area</label>
-              <select
-                value={selectedArea}
-                onChange={(e) => setArea(e.target.value)}
-                className="w-full rounded-lg border border-[#D8C5A5] px-3 py-2 text-sm bg-white focus:outline-none"
-              >
-                {areas.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </select>
+              <label className="block text-[11px] font-bold text-[#593B2A] mb-1">
+                Additional Areas Covered (optional, comma-separated)
+              </label>
+              <input
+                type="text"
+                value={serviceAreasText}
+                onChange={(e) => setServiceAreasText(e.target.value)}
+                placeholder="e.g. University Road, Hayatabad, Saddar"
+                className="w-full rounded-lg border border-[#D8C5A5] bg-white px-3 py-1.5 text-xs focus:outline-none"
+              />
             </div>
           </div>
 
